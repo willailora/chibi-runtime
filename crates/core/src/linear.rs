@@ -186,7 +186,8 @@ pub fn linear_rows(x: &[f32], w: &Weights, bias: Option<&[f32]>, rows: usize, in
 /// Products below this many multiply-adds stay on one thread: a scoped thread costs some tens of microseconds.
 const PARALLEL_MACS: usize = 1 << 20;
 
-/// Threads for one product: CHIBI_THREADS, else the processor count up to 8; 1 in the browser.
+/// Threads for one product: CHIBI_THREADS, else the processor count up to 4; 1 in the browser. More were slower on an
+/// i9-14900K (2026-12-19: 4.85 s of audio in 186 ms with 4, 204 with 8, 233 with 16), each product starting its threads.
 pub fn threads() -> usize {
     #[cfg(target_arch = "wasm32")]
     {
@@ -197,7 +198,7 @@ pub fn threads() -> usize {
         static THREADS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
         *THREADS.get_or_init(|| {
             std::env::var("CHIBI_THREADS").ok().and_then(|v| v.parse().ok()).filter(|&n: &usize| n >= 1)
-                .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get().min(8)))
+                .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get().min(4)))
         })
     }
 }

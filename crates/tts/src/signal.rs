@@ -65,26 +65,73 @@ impl Fft {
 /// `source` filtered frame by frame: frame f (centred on sample f * hop) is multiplied in the STFT by
 /// exp(FFT(cepstrum)), with `cepstrum(f, buffer)` filling the coefficients and `phase(f, k)` an extra
 /// rotation per bin; then overlap-added with the window and normalized by its squared sum.
+/// The frames are filtered on threads when there are several (each into its own buffer), and overlap-added on one thread
+/// in frame order, so the sums are added as on one thread.
 #[allow(clippy::needless_range_loop)]
-pub fn filter(source: &[f32], fft: &Fft, hop: usize, frames: usize, mut cepstrum: impl FnMut(usize, &mut [f32]),
-              phase: Option<&dyn Fn(usize, usize) -> f32>) -> Vec<f32> {
+pub fn filter(source: &[f32], fft: &Fft, hop: usize, frames: usize, cepstrum: impl Fn(usize, &mut [f32]) + Sync,
+              phase: Option<&(dyn Fn(usize, usize) -> f32 + Sync)>) -> Vec<f32> {
     let size = fft.size;
     let half = size / 2;
-    let (mut re, mut im, mut cr, mut ci) = (vec![0f32; size], vec![0f32; size], vec![0f32; size], vec![0f32; size]);
     let mut sum = vec![0f32; frames * hop + size];
     let mut weight = vec![0f32; frames * hop + size];
+    let threads = chibi_core::linear::threads().min(frames);
+    if threads > 1 && frames >= 64 {
+        let per = frames.div_ceil(threads);
+        let chunks: Vec<Vec<f32>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..threads).map(|p| {
+                let cepstrum = &cepstrum;
+                scope.spawn(move || {
+                    let span = (p * per).min(frames)..((p + 1) * per).min(frames);
+                    let mut buffers = [vec![0f32; size], vec![0f32; size], vec![0f32; size], vec![0f32; size]];
+                    let mut out = vec![0f32; span.len() * size];
+                    for (k, f) in span.enumerate() {
+                        frame(source, fft, hop, f, cepstrum, phase, &mut buffers, &mut out[k * size..(k + 1) * size]);
+                    }
+                    out
+                })
+            }).collect();
+            handles.into_iter().map(|h| h.join().expect("a filter thread")).collect()
+        });
+        for f in 0..frames {
+            let out = &chunks[f / per][(f % per) * size..(f % per + 1) * size];
+            for n in 0..size {
+                sum[f * hop + n] += out[n];
+                weight[f * hop + n] += fft.window[n] * fft.window[n];
+            }
+        }
+        return (0..source.len()).map(|n| sum[n + half] / weight[n + half]).collect();
+    }
+    let mut buffers = [vec![0f32; size], vec![0f32; size], vec![0f32; size], vec![0f32; size]];
+    let mut out = vec![0f32; size];
     for f in 0..frames {
+        frame(source, fft, hop, f, &cepstrum, phase, &mut buffers, &mut out);
+        for n in 0..size {
+            sum[f * hop + n] += out[n];
+            weight[f * hop + n] += fft.window[n] * fft.window[n];
+        }
+    }
+    (0..source.len()).map(|n| sum[n + half] / weight[n + half]).collect()
+}
+
+/// Frame f of `filter`, windowed for the overlap-add, into `out`.
+#[allow(clippy::too_many_arguments, clippy::needless_range_loop)]
+fn frame(source: &[f32], fft: &Fft, hop: usize, f: usize, cepstrum: &(impl Fn(usize, &mut [f32]) + Sync),
+         phase: Option<&(dyn Fn(usize, usize) -> f32 + Sync)>, buffers: &mut [Vec<f32>; 4], out: &mut [f32]) {
+    let size = fft.size;
+    let half = size / 2;
+    let [re, im, cr, ci] = buffers;
+    {
         let first = (f * hop) as isize - half as isize;
         for n in 0..size {
             let at = first + n as isize;
             re[n] = if at >= 0 && (at as usize) < source.len() { source[at as usize] * fft.window[n] } else { 0.0 };
         }
         im.fill(0.0);
-        fft.run(&mut re, &mut im);
+        fft.run(re, im);
         cr.fill(0.0);
         ci.fill(0.0);
-        cepstrum(f, &mut cr);
-        fft.run(&mut cr, &mut ci);
+        cepstrum(f, cr);
+        fft.run(cr, ci);
         if let Some(p) = phase {
             for (k, angle) in ci[..=half].iter_mut().enumerate() {
                 *angle += p(f, k);
@@ -102,14 +149,12 @@ pub fn filter(source: &[f32], fft: &Fft, hop: usize, frames: usize, mut cepstrum
             re[size - k] = re[k];
             im[size - k] = -im[k];
         }
-        fft.run(&mut re, &mut im);
+        fft.run(re, im);
         let scale = 1.0 / size as f32;
         for n in 0..size {
-            sum[f * hop + n] += re[n] * scale * fft.window[n];
-            weight[f * hop + n] += fft.window[n] * fft.window[n];
+            out[n] = re[n] * scale * fft.window[n];
         }
     }
-    (0..source.len()).map(|n| sum[n + half] / weight[n + half]).collect()
 }
 
 /// model.pulse_train: a band-limited pulse train with unit power, the frequency interpolated between

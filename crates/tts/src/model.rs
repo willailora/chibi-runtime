@@ -472,7 +472,7 @@ impl<'a> Model<'a> {
                 cepstrum[c.synth_fft - 1 - i] = 0.5 * (h[here * hw + at] + h[next * hw + at]) * lifter(i + 1);
             }
             cepstrum[0] += h[here * hw + split + sub % h_steps];
-        }, rotate.as_ref().map(|r| r as &dyn Fn(usize, usize) -> f32));
+        }, rotate.as_ref().map(|r| r as &(dyn Fn(usize, usize) -> f32 + Sync)));
         let g = self.noise.apply(acoustic, frames);
         let (gw, g_steps) = (self.noise.outputs, c.hop / c.noise_hop);
         let generated;
