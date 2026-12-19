@@ -158,13 +158,62 @@ fn transposed(lines: &[f32], span: usize, n: usize, tile: &mut [f32]) {
 /// each output still adds its inputs in input order.
 pub fn linear_rows(x: &[f32], w: &Weights, bias: Option<&[f32]>, rows: usize, inputs: usize, outputs: usize) -> Vec<f32> {
     assert!(x.len() >= rows * inputs);
-    let mut y = repeated(bias, rows, outputs);
+    let threads = threads();
+    let tiles = outputs.div_ceil(COLUMNS);
+    // Each output still adds its inputs in input order, so splitting the outputs between threads keeps the result.
+    if threads < 2 || tiles < 2 || rows * inputs * outputs < PARALLEL_MACS {
+        return columns_of(x, w, bias, rows, inputs, outputs, 0, outputs);
+    }
+    let parts = threads.min(tiles);
+    let bounds: Vec<usize> = (0..=parts).map(|p| (tiles * p / parts * COLUMNS).min(outputs)).collect();
+    let pieces: Vec<Vec<f32>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = bounds.windows(2).skip(1)
+            .map(|b| { let (o0, o1) = (b[0], b[1]); scope.spawn(move || columns_of(x, w, bias, rows, inputs, outputs, o0, o1)) })
+            .collect();
+        let first = columns_of(x, w, bias, rows, inputs, outputs, bounds[0], bounds[1]);
+        std::iter::once(first).chain(handles.into_iter().map(|h| h.join().expect("a product thread"))).collect()
+    });
+    let mut y = vec![0f32; rows * outputs];
+    for (piece, b) in pieces.iter().zip(bounds.windows(2)) {
+        let width = b[1] - b[0];
+        for r in 0..rows {
+            y[r * outputs + b[0]..r * outputs + b[1]].copy_from_slice(&piece[r * width..(r + 1) * width]);
+        }
+    }
+    y
+}
+
+/// Products below this many multiply-adds stay on one thread: a scoped thread costs some tens of microseconds.
+const PARALLEL_MACS: usize = 1 << 20;
+
+/// Threads for one product: CHIBI_THREADS, else the processor count up to 8; 1 in the browser.
+pub fn threads() -> usize {
+    #[cfg(target_arch = "wasm32")]
+    {
+        1
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        static THREADS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+        *THREADS.get_or_init(|| {
+            std::env::var("CHIBI_THREADS").ok().and_then(|v| v.parse().ok()).filter(|&n: &usize| n >= 1)
+                .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get().min(8)))
+        })
+    }
+}
+
+/// Columns o0..o1 of x · wᵀ + bias as a [rows, o1 - o0] matrix; o0 a multiple of 16.
+#[allow(clippy::too_many_arguments)]
+fn columns_of(x: &[f32], w: &Weights, bias: Option<&[f32]>, rows: usize, inputs: usize, outputs: usize, o0: usize, o1: usize) -> Vec<f32> {
+    let _ = outputs;
+    let local = o1 - o0;
+    let mut y = repeated(bias.map(|b| &b[o0..o1]), rows, local);
     let span = SPAN.min(inputs);
     let mut tile = vec![0f32; span * COLUMNS];
     let mut lines = vec![0f32; COLUMNS * span];
-    let mut o = 0;
-    while o < outputs {
-        let width = (outputs - o).min(COLUMNS);
+    let mut o = o0;
+    while o < o1 {
+        let width = (o1 - o).min(COLUMNS);
         let mut i0 = 0;
         while i0 < inputs {
             let n = (inputs - i0).min(span);
@@ -188,7 +237,7 @@ pub fn linear_rows(x: &[f32], w: &Weights, bias: Option<&[f32]>, rows: usize, in
                     }
                 }
             }
-            columns(&x[i0..], inputs, &tile, COLUMNS, 0, rows, n, outputs, o, width, &mut y);
+            columns(&x[i0..], inputs, &tile, COLUMNS, 0, rows, n, local, o - o0, width, &mut y);
             i0 += n;
         }
         o += COLUMNS;

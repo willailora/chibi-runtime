@@ -185,12 +185,57 @@ impl<'a> Model<'a> {
         self.config.voices.len()
     }
 
+    /// One head of `attention`, [rows, width], computed as the loop there computes it.
+    fn head(&self, qkv: &[f32], rows: usize, h: usize, table: &(Vec<f32>, Vec<f32>), scale: f32) -> Vec<f32> {
+        let (channels, heads) = (self.config.channels, self.config.heads);
+        let width = channels / heads;
+        let (mut q, mut kt, mut v) = (vec![0f32; rows * width], vec![0f32; width * rows], vec![0f32; rows * width]);
+        for t in 0..rows {
+            let base = t * 3 * channels + h * width;
+            for i in 0..width / 2 {
+                let (cos, sin) = (table.0[t * width / 2 + i], table.1[t * width / 2 + i]);
+                let (qa, qb) = (qkv[base + 2 * i], qkv[base + 2 * i + 1]);
+                let (ka, kb) = (qkv[base + channels + 2 * i], qkv[base + channels + 2 * i + 1]);
+                q[t * width + 2 * i] = qa * cos - qb * sin;
+                q[t * width + 2 * i + 1] = qa * sin + qb * cos;
+                kt[2 * i * rows + t] = ka * cos - kb * sin;
+                kt[(2 * i + 1) * rows + t] = ka * sin + kb * cos;
+            }
+            v[t * width..(t + 1) * width].copy_from_slice(&qkv[base + 2 * channels..base + 2 * channels + width]);
+        }
+        let mut scores = vec![0f32; rows * rows];
+        accumulate(&q, &kt, rows, width, rows, &mut scores);
+        for row in scores.chunks_exact_mut(rows) {
+            softmax(row, scale);
+        }
+        let mut out = vec![0f32; rows * width];
+        accumulate(&scores, &v, rows, rows, width, &mut out);
+        out
+    }
+
     fn attention(&self, x: &[f32], rows: usize, block: &Block, table: &(Vec<f32>, Vec<f32>)) -> Vec<f32> {
         let (channels, heads) = (self.config.channels, self.config.heads);
         let width = channels / heads;
         let qkv = block.qkv.apply(x, rows);
         let scale = 1.0 / (width as f32).sqrt();
         let mut mixed = vec![0f32; rows * channels];
+        // The heads do not depend on one another, so threads may each take some; every head computes as on one thread.
+        let threads = chibi_core::linear::threads().min(heads);
+        if threads > 1 && rows >= 64 {
+            let qkv = &qkv;
+            let outs: Vec<Vec<(usize, Vec<f32>)>> = std::thread::scope(|scope| {
+                let handles: Vec<_> = (0..threads).map(|p| scope.spawn(move || {
+                    (p..heads).step_by(threads).map(|h| (h, self.head(qkv, rows, h, table, scale))).collect::<Vec<_>>()
+                })).collect();
+                handles.into_iter().map(|h| h.join().expect("an attention thread")).collect()
+            });
+            for (h, out) in outs.into_iter().flatten() {
+                for t in 0..rows {
+                    mixed[t * channels + h * width..t * channels + (h + 1) * width].copy_from_slice(&out[t * width..(t + 1) * width]);
+                }
+            }
+            return block.out.apply(&mixed, rows);
+        }
         let (mut q, mut kt, mut v) = (vec![0f32; rows * width], vec![0f32; width * rows], vec![0f32; rows * width]);
         let mut scores = vec![0f32; rows * rows];
         for h in 0..heads {
@@ -295,7 +340,16 @@ impl<'a> Model<'a> {
                 x[t * channels + i] = token[i] + pitch[i] + voice[i];
             }
         }
+        let profile = std::env::var_os("CHIBI_PROFILE").is_some();
+        let mut mark = std::time::Instant::now();
+        let mut lap = |name: &str| {
+            if profile {
+                eprintln!("profile {name} {:.3}", mark.elapsed().as_secs_f64() * 1000.0);
+            }
+            mark = std::time::Instant::now();
+        };
         let hidden = self.stack(&self.encoder, x, n);
+        lap("encoder");
         let predicted = self.predict_durations(&hidden, n);
         let durations = match fixed {
             Some(given) if given.len() == n => given.to_vec(),
@@ -324,7 +378,9 @@ impl<'a> Model<'a> {
             }
         }
         // Each frame's log(F0 / reference), voicing and energy.
+        lap("durations");
         let melody = self.stack(&self.prosody_stack, x, frames);
+        lap("prosody_stack");
         let mut prosody = self.prosody_head.apply(&melody, frames);
         for t in 0..frames {
             if c.vowels[ids[owner[t]]] {
@@ -345,8 +401,11 @@ impl<'a> Model<'a> {
         for (a, b) in x.iter_mut().zip(&melody) {
             *a += b;
         }
+        lap("prosody_rest");
         let acoustic = self.stack(&self.acoustic_stack, x, frames);
+        lap("acoustic_stack");
         let mut audio = self.vocode(&acoustic, &f0, o, noise, phase_white)?;
+        lap("vocode");
         let lead = if c.edges[ids[0]] { durations[0] } else { 0 };
         let trail = if c.edges[ids[n - 1]] { durations[n - 1] } else { 0 };
         edge_gain(&mut audio, lead, trail, c.hop);
