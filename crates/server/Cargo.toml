@@ -1,0 +1,18 @@
+[package]
+name = "chibi-tts-server"
+description = "chibi-tts with chibi-yomi as a local speech server (OpenAI-compatible /v1/audio/speech) on Windows and other native targets"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "chibi-tts-server"
+path = "src/main.rs"
+
+[dependencies]
+chibi-core.workspace = true
+chibi-tts = { path = "../tts" }
+chibi-yomi = { path = "../yomi" }
+serde_json.workspace = true
+fancy-regex = "0.14"
+unicode-normalization = "0.1"

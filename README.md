@@ -1,3 +1,84 @@
+# このフォークについて / About this fork
+
+**日本語** · [English](#english)
+
+[simulacra-inc/chibi-runtime](https://github.com/simulacra-inc/chibi-runtime)（6cbf2d3）のフォークです。chibi-tts と chibi-yomi を、Windows で Python なしに動かす exe（`chibi-tts-server.exe`）を足しました。
+この PC の中だけで受ける読み上げのサーバーで、GPU は使いません。
+
+### DisplayDeck で使う
+**[DisplayDeck](https://willlive.itch.io/displaydeck) 2.4.0（2026 年 12 月 20 日公開）で、この exe の声で知らせを読み上げられます。** ルミナ・サナ・ヒカリ（DisplayDeck のペット）の声は、声を入れた包みに入っています。
+
+1. [Releases](https://github.com/willailora/chibi-runtime/releases) から zip を落として展開し、`chibi-tts-server.exe` を起動します（黒い窓が開いている間、動いています）。
+2. DisplayDeck の設定画面で「ペット → 声 → 声のエンジン」の「エンジンを追加」を押し、種類を「OpenAI 互換」、URL を `http://127.0.0.1:50032` にします。
+3. 「声を設定するペット」でペットを選び、「Voice」に声の名前（`lumina`・`sana`・`hikari`・`mio`・`yamato`）を入れます。
+
+### Releases の zip
+| zip | 中身 |
+|---|---|
+| `chibi-tts-server-0.1.0-windows-x64.zip` | exe・chibi-tts の声のモデル（mio・yamato）・chibi-yomi（読みとアクセント）・読みの表 |
+| `chibi-tts-server-0.1.0-windows-x64-voices.zip` | 上に加えて、ルミナ・サナ・ヒカリの声のモデル（使ってよい範囲は zip の `VOICES.txt`） |
+
+| `chibi-tts-server-0.1.0-windows-x64-avx2.exe` | AVX2 のある CPU（Intel は第 4 世代〔2013 年〕から、AMD は 2015 年ごろから）向けの、1〜2 割速い exe。zip の `chibi-tts-server.exe` と入れ替えて使います（名前を `chibi-tts-server.exe` に変える） |
+
+声のモデルは 1 つ 5 MB（int8）、読みのモデルは 41 MB（float32）です。zip の exe はどの 64 ビットの CPU でも動きます。
+
+### できること
+- **OpenAI 互換の口**: `POST http://127.0.0.1:50032/v1/audio/speech` に `{"input": "文", "voice": "lumina", "speed": 1.0}` を送ると、24 kHz の WAV が返ります。`GET /health` で声の一覧。
+- **試しのページ**: ブラウザで `http://127.0.0.1:50032/` を開くと、文を打って声と速さを選んで鳴らせます。どう読んだか（カナとアクセント）も出ます。
+- **1 回だけ読む**: `chibi-tts-server.exe --say "こんにちは。" --output hello.wav --voice lumina`
+- 作った声はメモリの中で作って返すだけで、どこにも残しません（`--output` のファイルを除く）。127.0.0.1 だけで受け、ほかのサイトのページからの頼みは断ります。
+- **読みの表**: exe の隣の `chibi_words.tsv`（AI とのやりとりに出やすい言葉 86 語）と、自分で足す `chibi_words.user.tsv` を、1 行に「表記<タブ>読み」で書きます。書き換えると次の文から使われます。
+  英字だけの言葉は chibi-yomi の辞書に、それ以外は読む前に置き換えます。コミットの番号（241d113）は読まず、2026-12-20 は「2026年12月20日」、#123 は「123番」、v5 の v は「ブイ」と読みます。
+
+| 引数 | 意味 |
+|---|---|
+| `--model <ファイルかフォルダー>` | 声のモデル（GGUF）。何度でも。既定は exe の隣の `models` の .gguf 全部。同じ声の名前は先のモデルのもの |
+| `--voice <名前>` | 声の名前を送られなかったときの声 |
+| `--threads <数>` | 計算に使うスレッドの数（既定は CPU の数と 4 の小さい方） |
+| `--port <番号>` | 待ち受けるポート（既定 50032） |
+| `--words <tsv>` | 読みの表。何度でも（後のファイルが勝つ） |
+| `--yomi <gguf>`・`--yomi-words <tsv>` | chibi-yomi のモデルと英単語の辞書（既定は `yomi\` の中） |
+
+### 速さ（i9-14900K。声 int8・読み float32。読みの時間も含む）
+| 声の長さ | 1 スレッド | 4 スレッド |
+|---|---|---|
+| 4.0 秒 | 0.42 秒 | 0.26 秒 |
+| 11.5 秒 | 1.35 秒 | 0.75 秒 |
+
+AVX2 向けの exe（4 スレッド）では、4.0 秒が 0.24 秒、11.5 秒が 0.63 秒でした（`RUSTFLAGS=-C target-cpu=x86-64-v3` で作ったもの。AVX2 の無い CPU では動きません）。
+
+### 自分の声を足す
+1. [chibi-tts](https://github.com/simulacra-inc/chibi-tts) の `add-voice` で声を足したモデルを作ります（NVIDIA の GPU で速く作るなら [willailora/chibi-tts](https://github.com/willailora/chibi-tts)）。
+2. GGUF にします: `uv run --project reference/tts python reference/tts/convert.py <add-voice のモデルのフォルダー> models/<名前>.gguf --weights q8`
+3. `models` に置いて exe を起こし直すと、足した声の名前で使えます。
+
+### 足したもの・変えたもの
+- `crates/server`: exe（文の分け方・無声化の規則・番号への置き換えは js/frontend.js と chibi_tts.text のとおり。手元の 292 文で、番号と高さが Python 版と同じになることを確かめました）。
+- `crates/core` と `crates/tts`: ネイティブ版で、行列の積・注意の頭・音を作る段をスレッドに分けます（WebAssembly 版は 1 スレッドのまま）。スレッドの数を変えても、出る音はビット単位で同じです。
+
+### 作り方
+`cargo build --release -p chibi-tts-server`（Rust 1.99）。無保証です。コードの利用条件は元のまま（Apache License 2.0）。exe に入っている部品の利用条件は zip の `THIRD-PARTY-LICENSES.txt`、
+声と読みのモデル（[chibi-tts](https://huggingface.co/simulacra-inc/chibi-tts)・[chibi-yomi](https://huggingface.co/simulacra-inc/chibi-yomi)）は元のリポジトリを見てください。
+読みの表の一部は [claude_code_stt_irodoritts](https://github.com/azukizuki/claude_code_stt_irodoritts) の tech.txt（MIT。zip の `LICENSE-claude_code_stt_irodoritts.txt`）から取りました。
+
+<a id="english"></a>
+**English**
+
+A fork of [simulacra-inc/chibi-runtime](https://github.com/simulacra-inc/chibi-runtime) (6cbf2d3) that adds `chibi-tts-server.exe`: chibi-tts and chibi-yomi as a local speech server on Windows, with no Python and no GPU.
+
+- **[DisplayDeck](https://willlive.itch.io/displaydeck) 2.4.0 (released 2026-12-20) can read its notices with it.** Start the exe, add an engine in DisplayDeck's settings (Pet → Voice → Speech engines → Add engine: type "OpenAI compatible", URL `http://127.0.0.1:50032`), and put a voice name (`lumina`, `sana`, `hikari`, `mio`, `yamato`) in "Voice" under "Pet to configure".
+- [Releases](https://github.com/willailora/chibi-runtime/releases): `chibi-tts-server-0.1.0-windows-x64.zip` (the exe, chibi-tts with mio and yamato, chibi-yomi, the reading table) and `...-voices.zip`, which adds the voices of Lumina, Sana and Hikari (see `VOICES.txt` in it for what they may be used for). `...-avx2.exe` is a 10 to 20% faster exe for CPUs with AVX2: rename it to `chibi-tts-server.exe` and put it in place of the zip's.
+- `POST /v1/audio/speech` with `{"input", "voice", "speed"}` answers a 24 kHz WAV; `GET /health` lists the voices; `http://127.0.0.1:50032/` is a page to try them, showing the readings; `--say <text> --output <wav>` writes one file.
+  Speech is made in memory and only answered; it listens on 127.0.0.1 and refuses requests from other sites' pages.
+- Reading tables: `chibi_words.tsv` beside the exe (86 words common in AI replies) and your own `chibi_words.user.tsv`, one "surface<TAB>reading" a line, read again when they change.
+- Options: `--model` (files or folders, repeatable; default every .gguf in `models`), `--voice`, `--threads` (default the smaller of the CPUs and 4), `--port` (50032), `--words`, `--yomi`, `--yomi-words`.
+- On an i9-14900K (voice int8, reader float32, reading included): 4.0 s of speech in 0.42 s on one thread and 0.26 s on four; 11.5 s in 1.35 and 0.75 s. The AVX2 exe took 0.24 and 0.63 s on four threads.
+- Your own voice: make it with chibi-tts `add-voice` ([willailora/chibi-tts](https://github.com/willailora/chibi-tts) for an NVIDIA GPU), convert it with `uv run --project reference/tts python reference/tts/convert.py <model folder> models/<name>.gguf --weights q8`, and put it in `models`.
+- Changes: `crates/server` (the exe; on 292 sentences its ids and pitch values match chibi-tts's Python), and native builds split products, attention heads and the vocoder's frames across threads with bit-identical output (WebAssembly stays on one thread).
+- `cargo build --release -p chibi-tts-server`. No warranty; the code stays under the Apache License 2.0. The crates in the exe are in `THIRD-PARTY-LICENSES.txt`; for the models see [chibi-tts](https://huggingface.co/simulacra-inc/chibi-tts) and [chibi-yomi](https://huggingface.co/simulacra-inc/chibi-yomi); part of the reading table comes from tech.txt of [claude_code_stt_irodoritts](https://github.com/azukizuki/claude_code_stt_irodoritts) (MIT).
+
+---
+
 <p align="center"><img src="assets/banner.png" alt="chibi-runtime" width="768"></p>
 
 <p align="center">The chibi speech and language models in the browser, as small WebAssembly modules written in Rust.</p>

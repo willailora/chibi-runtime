@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>chibi-tts</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body { font-family: "Yu Gothic UI", "Hiragino Sans", sans-serif; font-size: 20px; background: #fff; color: #111; margin: 24px auto; max-width: 860px; padding: 0 16px; }
+h1 { font-size: 28px; margin: 0 0 16px; }
+textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 10px; min-height: 7em; border: 1px solid #888; border-radius: 8px; }
+.row { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin: 14px 0; }
+select, button { font: inherit; padding: 6px 14px; border-radius: 8px; border: 1px solid #888; background: #f4f4f4; color: #111; }
+button.main { background: #1d5fd1; color: #fff; border-color: #1d5fd1; }
+input[type=range] { width: 220px; }
+audio { width: 100%; margin-top: 8px; }
+#readings { font-size: 19px; line-height: 1.7; background: #f5f7fb; border-radius: 8px; padding: 10px 14px; white-space: pre-wrap; }
+#status { color: #333; }
+.note { font-size: 17px; color: #333; }
+</style></head><body>
+<h1>chibi-tts を試す</h1>
+<textarea id="text">Claude Code の作業が終わりました。テストは全部通っています。</textarea>
+<div class="row">
+  <label>声 <select id="voice"></select></label>
+  <label>速さ <input id="speed" type="range" min="0.5" max="2" step="0.05" value="1"> <span id="speedValue">1.00</span></label>
+  <button class="main" id="go">読む</button>
+  <a id="save" download="chibi-tts.wav" hidden>WAV を保存</a>
+  <span id="status"></span>
+</div>
+<audio id="audio" controls></audio>
+<p class="note">どう読んだか（' の後で下がる、/ と _ は区切り）。読み違えた言葉は、exe の隣の chibi_words.user.tsv に「表記<タブ>読み」で書くと、次から使われます。</p>
+<div id="readings"></div>
+<script>
+const $ = (id) => document.getElementById(id);
+$("speed").addEventListener("input", () => { $("speedValue").textContent = Number($("speed").value).toFixed(2); });
+fetch("/health").then((r) => r.json()).then((h) => {
+  for (const v of h.voices) { const o = document.createElement("option"); o.value = o.textContent = v; $("voice").append(o); }
+  const last = localStorage.getItem("chibi-voice");
+  $("voice").value = last && h.voices.includes(last) ? last : h.default;
+});
+$("go").addEventListener("click", async () => {
+  const text = $("text").value.trim();
+  if (!text) return;
+  localStorage.setItem("chibi-voice", $("voice").value);
+  $("status").textContent = "作っています…";
+  $("go").disabled = true;
+  const started = performance.now();
+  try {
+    const r = await fetch("/speak", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ input: text, voice: $("voice").value, speed: Number($("speed").value) }) });
+    const answer = await r.json();
+    if (!r.ok) throw new Error(answer.error || r.statusText);
+    const url = "data:audio/wav;base64," + answer.wav;
+    $("audio").src = url;
+    $("save").href = url;
+    $("save").hidden = false;
+    $("audio").play();
+    $("readings").textContent = answer.readings.join("\n");
+    $("status").textContent = `${answer.seconds.toFixed(1)} 秒の声を ${((performance.now() - started) / 1000).toFixed(2)} 秒で作りました`;
+  } catch (e) {
+    $("status").textContent = "読めませんでした: " + e.message;
+  } finally {
+    $("go").disabled = false;
+  }
+});
+</script>
+</body></html>
