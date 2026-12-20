@@ -151,7 +151,8 @@ fn handle(mut s: TcpStream, engine: &'static Engine, port: u16) -> std::io::Resu
     match (request.method.as_str(), request.path.as_str()) {
         ("GET", "/") => respond(&mut s, 200, "text/html; charset=utf-8", PAGE.as_bytes()),
         ("GET", "/health") => json(&mut s, 200, serde_json::json!({"status": "ok", "voices": engine.voice_names(),
-                                                                   "default": engine.default_voice()})),
+                                                                   "default": engine.default_voice(),
+                                                                   "reader": engine.reader_name()})),
         ("POST", "/v1/audio/speech") | ("POST", "/speak") => {
             if BUSY.fetch_add(1, Ordering::SeqCst) >= SLOTS {
                 BUSY.fetch_sub(1, Ordering::SeqCst);

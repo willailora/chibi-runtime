@@ -86,6 +86,7 @@ dependencies = [
  "chibi-tts",
  "chibi-yomi",
  "fancy-regex",
+ "mecari",
  "serde_json",
  "unicode-normalization",
 ]
