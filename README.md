@@ -51,17 +51,17 @@ exe の隣に `mecari\mecari_prons_pitch.bin`（[models-20261217](https://github
 
 | 文 | chibi-yomi | Mecari |
 |---|---|---|
-| 全体（411 文） | 29.96% | **27.91%** |
-| 説明書の文（200 文。英語・コード・Markdown を含む） | 39.37% | **36.52%** |
+| 全体（411 文） | 29.96% | **27.79%** |
+| 説明書の文（200 文。英語・コード・Markdown を含む） | 39.37% | **36.33%** |
 | ふだんの文（100 文） | 5.84% | **5.54%** |
 | 数字・英字・記号の文（111 文） | 22.04% | **21.15%** |
 
   誤り率は、元の文と聞き取った文を NFKC・小文字にして文字と数字だけを残し、編集距離で比べたものです。表記の揺れ（1件・一件、Claude・クロード）も誤りに数えるので値は高めです。列どうしを比べてください。
 - **速くなった**（i9-14900K・4 スレッド）:
   - 読みだけ: 1 文 108 ms → 3.2 ms（200 文の平均）。
-  - 声を作り終えるまで: 419 ms → 337 ms（上の 411 文の平均。HTTP の往復を含む）。
-- Markdown とコードの記号（`*`・`` ` ``・`_`・`|`・`^` と、数字の前でない `#`）は声にしません。Mecari はこれらを「アスタリスク」などと読むためです。
-- 英単語は、chibi-yomi の英単語の辞書（`yomi\words.tsv`）にあるものを先にカナにします。聞き取りの誤り率は辞書を使うと 27.91%、使わないと 28.32% でした。`--english mecari` で Mecari だけに任せられます。
+  - 声を作り終えるまで: 419 ms → 335 ms（上の 411 文の平均。HTTP の往復を含む）。
+- Markdown とコードの記号（`*`・`` ` ``・`_`・`|`・`^`・`{`・`}` と、数字の前でない `#`）は声にしません。Mecari はこれらを「アスタリスク」「中括弧」などと読むためです。
+- 英単語は、chibi-yomi の英単語の辞書（`yomi\words.tsv`）にあるものを先にカナにします。聞き取りの誤り率は、中括弧を声にしない直しの前の比べで、辞書を使うと 27.91%、使わないと 28.32% でした。`--english mecari` で Mecari だけに任せられます。
 
 ### 速さ（i9-14900K。声 int8・読み float32。読みの時間も含む）
 | 声の長さ | 1 スレッド | 4 スレッド |
@@ -98,10 +98,10 @@ A fork of [simulacra-inc/chibi-runtime](https://github.com/simulacra-inc/chibi-r
 - Options: `--model` (files or folders, repeatable; default every .gguf in `models`), `--reader mecari|yomi`, `--mecari <bin>`, `--english dictionary|mecari`, `--voice`, `--threads` (default the smaller of the CPUs and 4), `--port` (50032), `--words`, `--yomi`, `--yomi-words`.
 - Reader: `crates/mecari`, a Rust port of Google's [Mecari](https://github.com/google/mecari) (Apache-2.0), when `mecari\mecari_prons_pitch.bin` (from `mecari_prons_pitch.bin.xz` of [models-20261217](https://github.com/google/mecari/releases/tag/models-20261217)) is beside the exe; chibi-yomi otherwise or with `--reader yomi`.
   The port gives the same tokens, readings and accents as the C++ (run through pymecari 0.3.0) on 30,978 sentences: 23,978 ordinary ones and 7,000 random mixes of scripts and symbols.
-  Read aloud in the same voice (mio) and transcribed by Cohere Transcribe 2.0 nano, 411 sentences gave a character error rate of 27.91% with Mecari against 29.96% with chibi-yomi
-  (manual sentences with English, code and Markdown 36.52% / 39.37%, everyday sentences 5.54% / 5.84%, numbers, Latin and symbols 21.15% / 22.04%; NFKC, lower case, letters and digits only, edit distance, so spelling variants such as 1件 and 一件 count as errors).
-  On an i9-14900K with four threads, reading takes 3.2 ms a sentence instead of 108 ms (200 sentences), and a whole request 337 ms instead of 419 ms (the 411 sentences, HTTP included).
-  Markdown and code marks (`*`, `` ` ``, `_`, `|`, `^`, and `#` not before a digit) are not spoken, as Mecari reads them as アスタリスク and so on. English words in chibi-yomi's dictionary (`yomi\words.tsv`) are turned into kana first (27.91% against 28.32% without it); `--english mecari` leaves them to Mecari.
+  Read aloud in the same voice (mio) and transcribed by Cohere Transcribe 2.0 nano, 411 sentences gave a character error rate of 27.79% with Mecari against 29.96% with chibi-yomi
+  (manual sentences with English, code and Markdown 36.33% / 39.37%, everyday sentences 5.54% / 5.84%, numbers, Latin and symbols 21.15% / 22.04%; NFKC, lower case, letters and digits only, edit distance, so spelling variants such as 1件 and 一件 count as errors).
+  On an i9-14900K with four threads, reading takes 3.2 ms a sentence instead of 108 ms (200 sentences), and a whole request 335 ms instead of 419 ms (the 411 sentences, HTTP included).
+  Markdown and code marks (`*`, `` ` ``, `_`, `|`, `^`, `{`, `}`, and `#` not before a digit) are not spoken, as Mecari reads them as アスタリスク and so on. English words in chibi-yomi's dictionary (`yomi\words.tsv`) are turned into kana first (27.91% against 28.32% without it, both before braces were kept silent); `--english mecari` leaves them to Mecari.
 - On an i9-14900K (voice int8, reader float32, reading included): 4.0 s of speech in 0.42 s on one thread and 0.26 s on four; 11.5 s in 1.35 and 0.75 s. The AVX2 exe took 0.24 and 0.63 s on four threads.
 - Your own voice: make it with chibi-tts `add-voice` ([willailora/chibi-tts](https://github.com/willailora/chibi-tts) for an NVIDIA GPU), convert it with `uv run --project reference/tts python reference/tts/convert.py <model folder> models/<name>.gguf --weights q8`, and put it in `models`.
 - Changes: `crates/server` (the exe; on 292 sentences its ids and pitch values match chibi-tts's Python), and native builds split products, attention heads and the vocoder's frames across threads with bit-identical output (WebAssembly stays on one thread).

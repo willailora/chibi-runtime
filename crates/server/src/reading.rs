@@ -4,15 +4,16 @@ use mecari::Token;
 
 const SMALL: &str = "ぁぃぅぇぉゃゅょゎァィゥェォャュョヮ";
 
-/// Marks of Markdown and code that Mecari reads aloud (アスタリスク, バッククォート, アンダーバー) and chibi-yomi passes
-/// over, as spaces: an AI's answer is full of them. A # before a digit stays, as the reading table reads #123.
+/// Marks of Markdown and code that Mecari reads aloud (アスタリスク, バッククォート, アンダーバー, and 中括弧 around kana
+/// or kanji) and chibi-yomi passes over, as spaces: an AI's answer is full of them. A # before a digit stays, as the
+/// reading table reads #123.
 pub fn quiet_marks(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     chars
         .iter()
         .enumerate()
         .map(|(i, &c)| match c {
-            '*' | '`' | '_' | '|' | '^' | '＊' | '｀' | '＿' | '｜' => ' ',
+            '*' | '`' | '_' | '|' | '^' | '{' | '}' | '＊' | '｀' | '＿' | '｜' | '｛' | '｝' => ' ',
             '#' | '＃' if !chars.get(i + 1).is_some_and(|n| n.is_ascii_digit()) => ' ',
             _ => c,
         })
@@ -143,6 +144,7 @@ mod tests {
             ("**設定**を開く", "  設定  を開く"),
             ("`chapter:start` と pet_rules.rs", " chapter:start  と pet rules.rs"),
             ("| A | B |", "  A   B  "),
+            ("{曜日} と {x}", " 曜日  と  x "),
             ("# 見出し と Issue #123", "  見出し と Issue #123"),
             ("10~13時と50%", "10~13時と50%"),
         ] {
