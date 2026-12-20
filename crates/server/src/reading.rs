@@ -4,6 +4,21 @@ use mecari::Token;
 
 const SMALL: &str = "ぁぃぅぇぉゃゅょゎァィゥェォャュョヮ";
 
+/// Marks of Markdown and code that Mecari reads aloud (アスタリスク, バッククォート, アンダーバー) and chibi-yomi passes
+/// over, as spaces: an AI's answer is full of them. A # before a digit stays, as the reading table reads #123.
+pub fn quiet_marks(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    chars
+        .iter()
+        .enumerate()
+        .map(|(i, &c)| match c {
+            '*' | '`' | '_' | '|' | '^' | '＊' | '｀' | '＿' | '｜' => ' ',
+            '#' | '＃' if !chars.get(i + 1).is_some_and(|n| n.is_ascii_digit()) => ' ',
+            _ => c,
+        })
+        .collect()
+}
+
 /// The moras of a pronunciation: a small kana goes with the kana before it, as Mecari splits them for ruby.
 fn moras(pron: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
@@ -119,6 +134,19 @@ mod tests {
                     accent,
                 })
                 .collect(),
+        }
+    }
+
+    #[test]
+    fn marks_that_are_not_read() {
+        for (text, want) in [
+            ("**設定**を開く", "  設定  を開く"),
+            ("`chapter:start` と pet_rules.rs", " chapter:start  と pet rules.rs"),
+            ("| A | B |", "  A   B  "),
+            ("# 見出し と Issue #123", "  見出し と Issue #123"),
+            ("10~13時と50%", "10~13時と50%"),
+        ] {
+            assert_eq!(quiet_marks(text), want, "{text}");
         }
     }
 

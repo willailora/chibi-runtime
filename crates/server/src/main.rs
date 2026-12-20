@@ -2,7 +2,7 @@
 //! to try the voices, and --say for one file. It reads the text with Mecari (crates/mecari) or chibi-yomi, after the
 //! reading table of DisplayDeck's tools/tts/chibi_tts_server.py, and speaks it with every voice model found.
 //!
-//!   chibi-tts-server [--model <file or folder>]... [--reader mecari|yomi] [--mecari <bin>] [--yomi <gguf>]
+//!   chibi-tts-server [--model <file or folder>]... [--reader mecari|yomi] [--mecari <bin>] [--english dictionary|mecari] [--yomi <gguf>]
 //!                    [--yomi-words <tsv>] [--words <tsv>]... [--voice <name>] [--port 50032] [--threads 4]
 //!   chibi-tts-server --say <text> --output <wav> [--voice <name>] [--speed 1.0]
 //!
@@ -97,7 +97,7 @@ impl Engine {
             }
             Reader::Mecari(model) => {
                 // Mecari normalizes the text itself; NFKC before it makes ℃ into °C, which it reads as ど しー.
-                let text = table.words.substitute(piece.trim());
+                let text = table.words.substitute(&reading::quiet_marks(piece.trim()));
                 let Ok(analysis) = mecari::Analyzer::new(model).analyze(&text) else { return Read::Nothing };
                 let tokens = reading::reading(&analysis.tokens);
                 let layer = chibi_yomi::layer1::layer1(normalized.trim(), &tokens, &[]);
@@ -248,6 +248,7 @@ struct Args {
     models: Vec<PathBuf>,
     reader: Option<String>,
     mecari: PathBuf,
+    english_dictionary: Option<bool>,
     yomi: PathBuf,
     yomi_words: PathBuf,
     words: Vec<PathBuf>,
@@ -260,14 +261,14 @@ struct Args {
     dump: Option<PathBuf>,
 }
 
-const USAGE: &str = "usage: chibi-tts-server [--model <file or folder>]... [--reader mecari|yomi] [--mecari <bin>] [--yomi <gguf>]
+const USAGE: &str = "usage: chibi-tts-server [--model <file or folder>]... [--reader mecari|yomi] [--mecari <bin>] [--english dictionary|mecari] [--yomi <gguf>]
                         [--yomi-words <tsv>] [--words <tsv>]... [--voice <name>] [--port 50032] [--threads <n>]
        chibi-tts-server --say <text> --output <wav> [--voice <name>] [--speed 1.0]";
 
 fn args() -> Result<Args, String> {
     let here = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_default();
     let mut a = Args {
-        models: Vec::new(), reader: None, mecari: here.join("mecari").join("mecari_prons_pitch.bin"),
+        models: Vec::new(), reader: None, mecari: here.join("mecari").join("mecari_prons_pitch.bin"), english_dictionary: None,
         yomi: here.join("yomi").join("chibi-yomi.gguf"), yomi_words: here.join("yomi").join("words.tsv"),
         words: Vec::new(), voice: None, port: 50032, threads: None, say: None, output: None, speed: 1.0, dump: None,
     };
@@ -284,6 +285,13 @@ fn args() -> Result<Args, String> {
                 a.reader = Some(r);
             }
             "--mecari" => a.mecari = value()?.into(),
+            "--english" => {
+                a.english_dictionary = match value()?.as_str() {
+                    "dictionary" => Some(true),
+                    "mecari" => Some(false),
+                    _ => return Err("--english takes dictionary or mecari".into()),
+                };
+            }
             "--yomi" => a.yomi = value()?.into(),
             "--yomi-words" => a.yomi_words = value()?.into(),
             "--words" => a.words.push(value()?.into()),
@@ -334,13 +342,20 @@ fn load(a: &Args) -> Result<Engine, String> {
         Some(v) => return Err(format!("--voice: no model has {v}; the voices are {}", names.iter().map(|(n, _, _)| n.as_str()).collect::<Vec<_>>().join(", "))),
         None => voices[0].model.config.voices.last().cloned().unwrap(),
     };
-    // Mecari when its model is there, unless --reader says otherwise. With Mecari the table's English words are the only
-    // ones replaced: chibi-yomi's dictionary is for chibi-yomi, and Mecari reads English words itself.
+    // Mecari when its model is there, unless --reader says otherwise. With Mecari, chibi-yomi's English dictionary still
+    // replaces the words it has, unless --english mecari or it is missing: on 411 sentences read aloud and transcribed
+    // by Cohere Transcribe nano (2026-12-21), the dictionary gave a character error rate of 27.9% where Mecari's own
+    // English gave 28.3%.
     let mecari = a.reader.as_deref().map_or(a.mecari.is_file(), |r| r == "mecari");
     let (reader, base) = if mecari {
         let model = mecari::Model::load(&a.mecari).map_err(|e| format!("{}: {e}", a.mecari.display()))?;
         eprintln!("reader Mecari ({})", a.mecari.display());
-        (Reader::Mecari(model), format!("{}\n", chibi_yomi::words::HEADER))
+        let base = if a.english_dictionary.unwrap_or_else(|| a.yomi_words.is_file()) {
+            std::fs::read_to_string(&a.yomi_words).map_err(|e| format!("{}: {e}", a.yomi_words.display()))?
+        } else {
+            format!("{}\n", chibi_yomi::words::HEADER)
+        };
+        (Reader::Mecari(model), base)
     } else {
         let file = chibi_core::gguf::read(leaked(&a.yomi)?).map_err(|e| format!("{}: {e}", a.yomi.display()))?;
         let model = chibi_yomi::model::Model::new(&file).map_err(|e| format!("{}: {e}", a.yomi.display()))?;
