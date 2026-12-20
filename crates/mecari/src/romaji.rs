@@ -1,4 +1,4 @@
-// Ported to Rust from romaji_to_hiragana_pron.cc and icu_transliterator_to_latin.cc.
+// Ported to Rust from romaji_to_hiragana_pron.cc.
 // Copyright 2026 Google LLC, Apache-2.0.
 
 fn row(g: char, i: usize) -> Option<char> {
@@ -44,7 +44,8 @@ pub fn convert(word: &str) -> Option<String> {
     while i < s.len() {
         let c = s[i];
         let next = s.get(i + 1).copied().unwrap_or_default();
-        if c == next && s.get(i + 2) == Some(&c) {
+        // RemainingInput::peek compares UTF-8 bytes, so repeated non-ASCII vowels pass.
+        if c.is_ascii() && c == next && s.get(i + 2) == Some(&c) {
             return None;
         }
         if let Some((v, end, long)) = vowel(&s, i) {
@@ -157,32 +158,4 @@ pub fn convert(word: &str) -> Option<String> {
         i = end;
     }
     (!gem && !out.is_empty()).then_some(out)
-}
-
-// The immutable table is generated offline, with the same supported Latin
-// letters as the released vocabulary. No ICU library is needed at runtime.
-fn latin_letter(c: char) -> &'static str {
-    let d = include_bytes!("data/latin.bin");
-    let u32_at = |i: usize| u32::from_le_bytes(d[i..i + 4].try_into().unwrap()) as usize;
-    let u16_at = |i: usize| u16::from_le_bytes(d[i..i + 2].try_into().unwrap()) as usize;
-    let index = 8 + u32_at(0);
-    let pool = index + u32_at(4);
-    let page = u16_at(8 + 2 * (c as usize >> 8));
-    let id = u16_at(8 + 0x2200 + 512 * page + 2 * (c as usize & 255));
-    let s = &d[pool + u32_at(index + 4 * id)..];
-    std::str::from_utf8(&s[..s.iter().position(|&x| x == 0).unwrap()]).unwrap()
-}
-pub fn latin(word: &str) -> String {
-    let mut out = String::new();
-    for c in word.chars() {
-        if c.is_ascii_alphabetic() || c == '\'' || c == ' ' {
-            out.push(c.to_ascii_lowercase())
-        } else if !c.is_ascii() {
-            if crate::text::script(c) == 17 && !out.is_empty() {
-                out.push(' ')
-            }
-            out.push_str(latin_letter(c))
-        }
-    }
-    out
 }

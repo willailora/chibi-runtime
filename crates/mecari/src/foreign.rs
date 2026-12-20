@@ -70,7 +70,7 @@ fn transliterate(m: Option<&Converter>, s: &str) -> Option<Vec<Reading>> {
             parts.push(predicted(p));
             continue;
         }
-        let latin = romaji::latin(word);
+        let latin = crate::latin::convert(word);
         if latin.is_empty() || latin == word {
             return None;
         }

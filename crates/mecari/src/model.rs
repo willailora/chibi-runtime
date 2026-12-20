@@ -12,7 +12,6 @@ use crate::{
 pub struct Model {
     pub(crate) words: Trie,
     readings: Reverse,
-    mapping: Vec<u32>,
     pub(crate) weights: Index,
     pub(crate) pitch: Option<Index>,
     pub(crate) salient: Trie,
@@ -99,11 +98,7 @@ impl Model {
         }
         let mut mapping = Vec::with_capacity(words.count);
         for i in 0..words.count {
-            let id = packed(bits, i, width);
-            if id >= readings.count {
-                return Err(Bad);
-            }
-            mapping.push(id as u32)
+            mapping.push(packed(bits, i, width) as u32)
         }
         let score = root.nested(1)?;
         let config = score.child(0)?;
@@ -134,8 +129,7 @@ impl Model {
         Ok(Self {
             output,
             words,
-            readings: readings.reverse(),
-            mapping,
+            readings: readings.reverse(mapping)?,
             weights: Index::load(score.child(1)?)?,
             pitch,
             salient: Trie::load(config.bytes(1)?)?,
@@ -153,6 +147,6 @@ impl Model {
         })
     }
     pub(crate) fn lookup(&self, id: usize) -> Result<Vec<u8>> {
-        self.readings.lookup(self.mapping[id] as usize)
+        self.readings.lookup(id)
     }
 }

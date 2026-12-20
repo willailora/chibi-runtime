@@ -2,7 +2,6 @@
 // Copyright 2026 Google LLC, Apache-2.0.
 
 use crate::{
-    Error,
     Error::InvalidModel as Bad,
     Model, Result, special,
     text::{self, Text},
@@ -416,9 +415,9 @@ impl<'a> Lattice<'a> {
         self.finish();
         crate::counter::apply(self)
     }
-    pub fn best(&mut self) -> Result<Vec<&Node>> {
+    pub fn best(&mut self) -> Vec<&Node> {
         if self.last == 0 {
-            return Ok(vec![]);
+            return vec![];
         }
         let ambiguous = crate::features::prepare(self);
         let mut scores = vec![(f32::NEG_INFINITY, None); self.nodes.len()];
@@ -449,15 +448,13 @@ impl<'a> Lattice<'a> {
                 best = scores[j].0
             }
         }
-        if cur.is_none() {
-            return Err(Error::NoPath);
-        }
+        // Subako's viterbi_decoder.h returns an empty path for an unreachable EOS.
         let mut path = vec![];
         while let Some(j) = cur {
             path.push(&self.nodes[j]);
             cur = scores[j].1
         }
         path.reverse();
-        Ok(path)
+        path
     }
 }

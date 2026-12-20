@@ -2,7 +2,6 @@
 // Copyright 2026 Google LLC, Apache-2.0.
 
 use unicode_normalization::UnicodeNormalization;
-use unicode_segmentation::UnicodeSegmentation;
 
 fn lookup(table: &[u8], c: char) -> u8 {
     let i = (c as usize >> 8) * 2;
@@ -135,6 +134,28 @@ fn compatibility(c: char, tenji: bool) -> bool {
         _ => c == 'ゟ',
     }
 }
+// ICU Edits groups changes between normalization boundaries, which can
+// split a grapheme (e.g. a fullwidth digit followed by a voicing mark).
+fn normalization_spans(mut input: &str, nfkc: bool) -> impl Iterator<Item = &str> {
+    let boundaries = move |c| lookup(include_bytes!("data/boundaries.bin"), c) >> (2 * nfkc as u8);
+    std::iter::from_fn(move || {
+        let mut chars = input.char_indices();
+        let mut prev = boundaries(chars.next()?.1);
+        let mut end = input.len();
+        for (i, c) in chars {
+            let next = boundaries(c);
+            if prev & 2 != 0 || next & 1 != 0 {
+                end = i;
+                break;
+            }
+            prev = next;
+        }
+        let (span, rest) = input.split_at(end);
+        input = rest;
+        Some(span)
+    })
+}
+
 pub struct Text {
     pub normalized: String,
     pub cp: Vec<char>,
@@ -198,7 +219,7 @@ impl Text {
                 form = next;
                 continue;
             }
-            for g in segment.graphemes(true) {
+            for g in normalization_spans(segment, form) {
                 let n = g.chars().count();
                 let normalized = if form {
                     g.nfkc().collect::<String>()

@@ -40,11 +40,12 @@ impl<'a> Bits<'a> {
 struct Edge {
     start: u32,
     first: u32,
-    id: u32,
 }
 pub struct Trie {
     edges: Vec<Edge>,
     labels: Vec<u8>,
+    // A terminal's dictionary id is its rank among all terminal nodes.
+    terminals: Vec<(u32, u32)>,
     pub count: usize,
 }
 impl Trie {
@@ -89,21 +90,29 @@ impl Trie {
         take(data, 8)?;
         let mut edges = Vec::with_capacity(n + 1);
         let mut labels = Vec::with_capacity(n);
-        let (mut p, mut first, mut link, mut count) = (2, 1, 0, 0);
+        let mut terminals = Vec::with_capacity(n.div_ceil(32));
+        let mut count = 0u32;
+        if terms.len != 0 {
+            for (i, chunk) in terms.data[..n.div_ceil(8)].chunks(4).enumerate() {
+                let mut word = [0; 4];
+                word[..chunk.len()].copy_from_slice(chunk);
+                let mask = u32::MAX >> 32usize.saturating_sub(n - i * 32);
+                let bits = u32::from_le_bytes(word) & mask;
+                terminals.push((count, bits));
+                count += bits.count_ones();
+            }
+        }
+        if count as usize != terms.ones {
+            return Err(Bad);
+        }
+        let (mut p, mut first, mut link) = (2, 1, 0);
         for (i, &b) in base.iter().enumerate() {
             if first <= i || first > n || p >= louds.len {
                 return Err(Bad);
             }
-            let id = if terms.has(i) {
-                count += 1;
-                count - 1
-            } else {
-                u32::MAX
-            };
             edges.push(Edge {
                 start: labels.len() as u32,
                 first: first as u32,
-                id,
             });
             while louds.has(p) {
                 p += 1;
@@ -148,17 +157,17 @@ impl Trie {
                 return Err(Bad);
             }
         }
-        if first != n || link != links.ones || count as usize != terms.ones {
+        if first != n || link != links.ones {
             return Err(Bad);
         }
         edges.push(Edge {
             start: labels.len() as u32,
             first: n as u32,
-            id: u32::MAX,
         });
         let mut result = Self {
             edges,
             labels,
+            terminals,
             count: terms.ones,
         };
         if depth > 0 {
@@ -179,16 +188,23 @@ impl Trie {
             last = first;
         }
     }
-    pub fn reverse(mut self) -> Reverse {
+    pub fn reverse(mut self, mut mapping: Vec<u32>) -> Result<Reverse> {
         self.invert();
-        let nodes = self
-            .edges
-            .iter()
-            .enumerate()
-            .filter(|(_, e)| e.id != u32::MAX)
-            .map(|(i, _)| i as u32)
-            .collect();
-        Reverse { trie: self, nodes }
+        let mut nodes = Vec::with_capacity(self.count);
+        for (i, &(_, mut bits)) in self.terminals.iter().enumerate() {
+            while bits != 0 {
+                nodes.push(i as u32 * 32 + bits.trailing_zeros());
+                bits &= bits - 1;
+            }
+        }
+        for id in &mut mapping {
+            *id = *nodes.get(*id as usize).ok_or(Bad)?;
+        }
+        self.terminals = Vec::new();
+        Ok(Reverse {
+            trie: self,
+            nodes: mapping,
+        })
     }
     pub fn prefixes<'a>(&'a self, input: &'a [u8]) -> impl Iterator<Item = (usize, usize)> + 'a {
         let (mut node, mut pos) = (0, 0);
@@ -200,9 +216,11 @@ impl Trie {
                     .map(|i| i as usize)
                     .find(|&i| input[pos..].starts_with(self.label(i)))?;
                 pos += self.label(node).len();
-                let id = self.edges[node].id;
-                if id != u32::MAX {
-                    return Some((pos, id as usize));
+                let &(base, bits) = self.terminals.get(node / 32)?;
+                let mask = 1 << (node % 32);
+                if bits & mask != 0 {
+                    let rank = base + (bits & (mask - 1)).count_ones();
+                    return Some((pos, rank as usize));
                 }
             }
             None

@@ -6,7 +6,130 @@ use crate::{lattice::Lattice, spans::at, text::props};
 fn url_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || "-._~:/?#[]@!$&'()*+,;=%".contains(c)
 }
-fn host(t: &[char], i: usize) -> Option<(usize, &'static str)> {
+// MatchResult::next_pos() advances past the first mismatching character.
+// AnyOf keeps the furthest failure. This affects later URL features even
+// when the string at the starting position is not an address.
+type Match = Result<usize, usize>;
+
+fn expect(t: &[char], i: usize, test: impl FnOnce(char) -> bool) -> Match {
+    match t.get(i) {
+        Some(&c) if test(c) => Ok(i + 1),
+        Some(_) => Err(i + 1),
+        None => Err(i),
+    }
+}
+
+fn ipv4(t: &[char], mut i: usize) -> Match {
+    for k in 0..4 {
+        if k != 0 {
+            i = expect(t, i, |c| c == '.')?;
+        }
+        let first = at(t, i);
+        i = expect(t, i, |c| c.is_ascii_digit())?;
+        if at(t, i).is_ascii_digit() {
+            let second = at(t, i);
+            i += 1;
+            let third = at(t, i);
+            if third.is_ascii_digit()
+                && (first == '1' || first == '2' && (second < '5' || second == '5' && third < '5'))
+            {
+                i += 1;
+            }
+        }
+    }
+    if at(t, i).is_ascii_digit() || at(t, i) == '.' && at(t, i + 1).is_ascii_digit() {
+        Err(i)
+    } else {
+        Ok(i)
+    }
+}
+
+fn hex(t: &[char], i: usize) -> Match {
+    let mut j = expect(t, i, |c| c.is_ascii_hexdigit())?;
+    while j < i + 4 && at(t, j).is_ascii_hexdigit() {
+        j += 1;
+    }
+    Ok(j)
+}
+
+fn ipv6_end(t: &[char], i: usize) -> Match {
+    if at(t, i) == ':' && (at(t, i + 1) == ':' || at(t, i + 1).is_ascii_hexdigit()) {
+        Err(i)
+    } else {
+        Ok(i)
+    }
+}
+
+fn ipv6_full(t: &[char], mut i: usize) -> Match {
+    for _ in 0..7 {
+        i = expect(t, hex(t, i)?, |c| c == ':')?;
+    }
+    ipv6_end(t, hex(t, i)?)
+}
+
+fn ipv6_tail(t: &[char], start: usize, count: usize) -> Match {
+    let mut i = start;
+    for _ in 0..count {
+        let Ok(end) = hex(t, i) else { break };
+        if at(t, end) != ':' {
+            break;
+        }
+        i = end + 1;
+    }
+    ipv6_end(t, hex(t, i).unwrap_or(start))
+}
+
+fn ipv6_short(t: &[char], start: usize) -> Match {
+    if t.get(start..start + 2) == Some(&[':', ':'])
+        && let Ok(end) = ipv6_tail(t, start + 2, 7)
+    {
+        return Ok(end);
+    }
+    let mut i = start;
+    let mut count = 0;
+    while count < 6 {
+        let pair = hex(t, i)
+            .and_then(|j| expect(t, j, |c| c == ':'))
+            .and_then(|j| if at(t, j) == ':' { Err(j) } else { Ok(j) });
+        if count == 0 {
+            i = pair?;
+        } else if let Ok(j) = pair {
+            i = j;
+        } else {
+            break;
+        }
+        count += 1;
+    }
+    i = hex(t, i)?;
+    if t.get(i..i + 2) != Some(&[':', ':']) {
+        // Eq("::") measures two bytes and maps the offset back to code points.
+        let n = t[i..]
+            .iter()
+            .take(2)
+            .scan(2usize, |left, c| {
+                *left = left.checked_sub(c.len_utf8())?;
+                Some(())
+            })
+            .count();
+        return Err(i + n);
+    }
+    ipv6_tail(t, i + 2, 5usize.saturating_sub(count))
+}
+
+fn mac(t: &[char], mut i: usize) -> Match {
+    for k in 0..17 {
+        i = expect(t, i, |c| {
+            if k % 3 == 2 {
+                matches!(c, '-' | ':')
+            } else {
+                c.is_ascii_hexdigit()
+            }
+        })?;
+    }
+    Ok(i)
+}
+
+fn host(t: &[char], i: usize) -> Result<(usize, &'static str), usize> {
     let mut j = i;
     while j < t.len() {
         if props(t[j]) & 2 == 0 && !matches!(t[j], '_' | '-') {
@@ -21,56 +144,18 @@ fn host(t: &[char], i: usize) -> Option<(usize, &'static str)> {
         j += 1
     }
     if j > i {
-        return Some((j, "URL_DOMAIN"));
+        return Ok((j, "URL_DOMAIN"));
     }
-    let mut p = i;
-    for k in 0..4 {
-        let start = p;
-        while at(t, p).is_ascii_digit() && p - start < 3 {
-            p += 1
-        }
-        let v = t[start..p].iter().collect::<String>().parse::<u16>();
-        if p == start || v.map_or(true, |x| x > 254) || p - start == 3 && t[start] == '0' {
-            break;
-        }
-        if k == 3 {
-            if !at(t, p).is_ascii_digit() && !(at(t, p) == '.' && at(t, p + 1).is_ascii_digit()) {
-                return Some((p, "URL_IP"));
-            }
-            break;
-        }
-        if at(t, p) != '.' {
-            break;
-        }
-        p += 1
-    }
-    let seq: String = t[i..]
-        .iter()
-        .take(39)
-        .take_while(|c| c.is_ascii_hexdigit() || **c == ':')
-        .collect();
-    if seq.contains(':') {
-        for k in (2..=seq.len()).rev() {
-            if seq[..k].parse::<std::net::Ipv6Addr>().is_ok()
-                && !(at(t, i + k) == ':'
-                    && (at(t, i + k + 1) == ':' || at(t, i + k + 1).is_ascii_hexdigit()))
-            {
-                return Some((i + k, "URL_IP"));
-            }
+    let mut next = i;
+    for matcher in [ipv4, ipv6_full, ipv6_short] {
+        match matcher(t, i) {
+            Ok(end) => return Ok((end, "URL_IP")),
+            Err(end) => next = next.max(end),
         }
     }
-    if i + 17 <= t.len()
-        && (0..17).all(|k| {
-            if k % 3 == 2 {
-                matches!(t[i + k], '-' | ':')
-            } else {
-                t[i + k].is_ascii_hexdigit()
-            }
-        })
-    {
-        return Some((i + 17, "URL_MAC"));
-    }
-    None
+    mac(t, i)
+        .map(|end| (end, "URL_MAC"))
+        .map_err(|end| next.max(end))
 }
 pub fn mark(l: &mut Lattice) {
     let t = &l.t.cp[..l.last];
@@ -126,15 +211,15 @@ pub fn mark(l: &mut Lattice) {
                 continue;
             }
         }
-        if !scheme && found.is_none() && j == i {
-            i += 1;
-            while at(t, i).is_ascii_alphanumeric() {
-                i += 1
-            }
+        if !scheme
+            && j == i
+            && let Err(next) = found
+        {
+            i = next.max(i + 1);
             continue;
         }
         j = end;
-        if found.is_some() && at(t, j) == ':' {
+        if found.is_ok() && at(t, j) == ':' {
             let mut k = j + 1;
             while at(t, k).is_ascii_digit() {
                 k += 1
@@ -144,7 +229,7 @@ pub fn mark(l: &mut Lattice) {
             }
         }
         let port_end = j;
-        if found.is_some() && matches!(at(t, j), '/' | '?' | '#') {
+        if found.is_ok() && matches!(at(t, j), '/' | '?' | '#') {
             j += 1;
             while url_char(at(t, j)) && !(at(t, j) == '.' && !url_char(at(t, j + 1))) {
                 j += 1

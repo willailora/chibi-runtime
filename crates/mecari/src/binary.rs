@@ -185,47 +185,111 @@ pub fn packed(d: &[u8], i: usize, width: usize) -> usize {
     ((u64::from_le_bytes(a) >> (pos % 8)) & ((1 << width) - 1)) as usize
 }
 
-// The i-th one is at i + (key >> width). Ignore the optional select indexes.
-pub fn keys(mut data: &[u8]) -> Result<Vec<u32>> {
-    if !matches!(varint(&mut data)?, 2 | 3) {
-        return Err(Bad);
-    }
-    varint(&mut data)?;
-    let count = varint(&mut data)?;
-    let max = varint(&mut data)? as u64;
-    let width = varint(&mut data)?;
-    if width > 32 {
-        return Err(Bad);
-    }
-    let end = usize::try_from((max >> width) + count as u64).map_err(|_| Bad)?;
-    let high = take(&mut data, end / 8 + 1)?;
-    if count.checked_mul(width).ok_or(Bad)?.div_ceil(8) > data.len() {
-        return Err(Bad);
-    }
-    let mut keys = Vec::new();
-    let mut pos = 0;
-    for i in 0..count {
-        while pos < end && !bit(high, pos) {
-            pos += 1
-        }
-        if pos >= end {
+// Elias-Fano: the i-th one is at i + (key >> width). Decode directly
+// into the destination index rather than materializing all fingerprints.
+struct Keys<'a> {
+    count: usize,
+    max: u64,
+    width: usize,
+    end: usize,
+    high: &'a [u8],
+    low: &'a [u8],
+}
+impl<'a> Keys<'a> {
+    fn read(mut data: &'a [u8]) -> Result<Self> {
+        if !matches!(varint(&mut data)?, 2 | 3) {
             return Err(Bad);
         }
-        let key = (((pos - i) as u64) << width) | packed(data, i, width) as u64;
-        if key > max || keys.last().is_some_and(|&v| v > key as u32) {
+        varint(&mut data)?;
+        let count = varint(&mut data)?;
+        let max = varint(&mut data)? as u64;
+        let width = varint(&mut data)?;
+        if width > 32 {
             return Err(Bad);
         }
-        keys.push(key as u32);
-        pos += 1;
+        let end = usize::try_from((max >> width) + count as u64).map_err(|_| Bad)?;
+        let high = take(&mut data, end / 8 + 1)?;
+        if count.checked_mul(width).ok_or(Bad)?.div_ceil(8) > data.len() {
+            return Err(Bad);
+        }
+        Ok(Self {
+            count,
+            max,
+            width,
+            end,
+            high,
+            low: data,
+        })
     }
+    fn decode(&self, mut push: impl FnMut(u32)) -> Result<()> {
+        let mut i = 0;
+        let mut prev = 0;
+        for (block, chunk) in self.high.chunks(8).enumerate() {
+            let mut word = [0; 8];
+            word[..chunk.len()].copy_from_slice(chunk);
+            let mut bits = u64::from_le_bytes(word);
+            while bits != 0 && i < self.count {
+                let pos = block * 64 + bits.trailing_zeros() as usize;
+                if pos >= self.end {
+                    return Err(Bad);
+                }
+                let key =
+                    (((pos - i) as u64) << self.width) | packed(self.low, i, self.width) as u64;
+                if key > self.max || key < prev {
+                    return Err(Bad);
+                }
+                push(key as u32);
+                prev = key;
+                i += 1;
+                bits &= bits - 1;
+            }
+        }
+        if i != self.count {
+            return Err(Bad);
+        }
+        Ok(())
+    }
+}
+
+pub fn keys(data: &[u8]) -> Result<Vec<u32>> {
+    let ids = Keys::read(data)?;
+    let mut keys = Vec::with_capacity(ids.count);
+    ids.decode(|k| keys.push(k))?;
     Ok(keys)
 }
 
-// Each bucket fixes at least 16 high bits. Store only the low half of
-// the fingerprint and keep quantized weights as indices into their codebook.
+// Each high half of a fingerprint has 16 sorted runs, indexed by the
+// next nibble. Saturated offsets share a longer scan up to the next bucket.
+#[derive(Clone, Default)]
+struct Bucket {
+    base: u32,
+    ends: [u8; 16],
+}
+impl Bucket {
+    fn slot(key: u32) -> usize {
+        ((key >> 12) & 15) as usize
+    }
+
+    fn range(buckets: &[Self], key: u32) -> std::ops::Range<usize> {
+        let i = (key >> 16) as usize;
+        let bucket = &buckets[i];
+        let slot = Self::slot(key);
+        let base = bucket.base as usize;
+        let start = if slot == 0 {
+            base
+        } else {
+            base + bucket.ends[slot - 1] as usize
+        };
+        let end = match bucket.ends[slot] {
+            u8::MAX => buckets[i + 1].base as usize,
+            offset => base + offset as usize,
+        };
+        start..end
+    }
+}
+
 pub struct Index {
-    buckets: Vec<u32>,
-    shift: u32,
+    buckets: Vec<Bucket>,
     low: Vec<u16>,
     weights: Vec<f32>,
     codes: Codes,
@@ -241,7 +305,7 @@ impl Index {
         if t.byte(3)? != 0 {
             return Err(Bad);
         }
-        let ids = keys(t.bytes(0)?)?;
+        let ids = Keys::read(t.bytes(0)?)?;
         let w = t.child(2)?;
         let weights: Vec<_> = w
             .vec(0, 4)?
@@ -255,20 +319,20 @@ impl Index {
             return Err(Bad);
         }
         let codes = match t.byte(1)? {
-            1 if weights.len() == ids.len() => Codes::Direct,
+            1 if weights.len() == ids.count => Codes::Direct,
             2 => {
                 let map = w.bytes(1)?;
-                if map.len() != ids.len() || map.iter().any(|&x| x as usize >= weights.len()) {
+                if map.len() != ids.count || map.iter().any(|&x| x as usize >= weights.len()) {
                     return Err(Bad);
                 }
                 Codes::Eight(map.into())
             }
             3 => {
                 let map = w.vec(1, 2)?;
-                if map.len() / 2 != ids.len() {
+                if map.len() / 2 != ids.count {
                     return Err(Bad);
                 }
-                let mut codes = Vec::with_capacity(ids.len());
+                let mut codes = Vec::with_capacity(ids.count);
                 for &pair in map.as_chunks::<2>().0 {
                     let x = u16::from_le_bytes(pair);
                     if x as usize >= weights.len() {
@@ -280,19 +344,26 @@ impl Index {
             }
             _ => return Err(Bad),
         };
-        let shift = (ids.len() as u32).leading_zeros().clamp(12, 16);
-        let mut buckets = vec![0; (1usize << (32 - shift)) + 1];
-        let mut low = Vec::with_capacity(ids.len());
-        for key in ids {
+        let mut buckets = vec![Bucket::default(); (1 << 16) + 1];
+        let mut low = Vec::with_capacity(ids.count);
+        ids.decode(|key| {
             low.push(key as u16);
-            buckets[(key >> shift) as usize + 1] += 1;
-        }
-        for i in 1..buckets.len() {
-            buckets[i] += buckets[i - 1]
+            let bucket = &mut buckets[(key >> 16) as usize];
+            bucket.base += 1;
+            let n = &mut bucket.ends[Bucket::slot(key)];
+            *n = n.saturating_add(1);
+        })?;
+        let mut base = 0;
+        for bucket in &mut buckets {
+            let count = bucket.base;
+            bucket.base = base;
+            base += count;
+            for i in 1..16 {
+                bucket.ends[i] = bucket.ends[i].saturating_add(bucket.ends[i - 1]);
+            }
         }
         Ok(Self {
             buckets,
-            shift,
             low,
             weights,
             codes,
@@ -301,8 +372,7 @@ impl Index {
     #[inline]
     pub fn weight(&self, s: &[u8]) -> f32 {
         let key = crate::hash::hash(s);
-        let b = (key >> self.shift) as usize;
-        for i in self.buckets[b] as usize..self.buckets[b + 1] as usize {
+        for i in Bucket::range(&self.buckets, key) {
             let k = self.low[i];
             if k == key as u16 {
                 let j = match &self.codes {
@@ -317,5 +387,39 @@ impl Index {
             }
         }
         0.
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn elias_fano_boundaries() {
+        assert_eq!(keys(&[3, 3, 3, 7, 1, 0x25, 6]).unwrap(), [0, 3, 7]);
+        // The 64th one ends one machine word and the next begins another.
+        let mut data = vec![3, 3, 65, 0, 0];
+        data.extend([0xff; 8]);
+        data.push(1);
+        assert_eq!(keys(&data).unwrap(), [0; 65]);
+        for bytes in [
+            &[3, 3, 3, 7, 1, 0x25][..], // truncated low bits
+            &[3, 3, 3, 7, 1, 0x05, 6],  // missing terminal one
+            &[3, 3, 3, 7, 1, 0x43, 6],  // one past the limit
+            &[3, 3, 3, 7, 1, 0x23, 5],  // decreasing keys
+        ] {
+            assert!(matches!(keys(bytes), Err(Bad)));
+        }
+    }
+
+    #[test]
+    fn dense_bucket_keeps_all_candidates() {
+        let mut buckets = [Bucket::default(), Bucket::default()];
+        buckets[0].ends = [255; 16];
+        buckets[0].ends[0] = 100;
+        buckets[1].base = 400;
+        for (key, expected) in [(0, 0..100), (0x1000, 100..400), (0xffff, 255..400)] {
+            assert_eq!(Bucket::range(&buckets, key), expected);
+        }
     }
 }

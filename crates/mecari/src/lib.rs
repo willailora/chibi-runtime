@@ -27,6 +27,7 @@ mod foreign;
 mod fractions;
 mod g2p;
 mod hash;
+mod latin;
 mod lattice;
 mod model;
 mod money;
@@ -74,6 +75,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Analysis {
     pub normalized: String,
+    /// Empty when no path covers the entire normalized input.
     pub tokens: Vec<Token>,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,7 +114,7 @@ impl<'a> Analyzer<'a> {
         let t = text::Text::new(raw, self.model.output == 2);
         let mut l = lattice::Lattice::new(self.model, &t);
         l.populate()?;
-        let path = l.best()?;
+        let path = l.best();
         let mut accents = if let Some(index) = &self.model.pitch {
             pitch::predict(&t, &path, index, &self.model.counters)?
         } else {

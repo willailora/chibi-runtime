@@ -3,8 +3,9 @@ Copyright 2026 Google LLC. Licensed under Apache-2.0.
 https://github.com/google/mecari
 https://github.com/google/subako-nlp
 
-The Latin transliteration table is derived from Windows ICU data.
-The Unicode license below applies to it as well.
+The Latin transliteration and normalization boundary tables and the
+context rules in latin.rs are derived from Windows ICU 72.1 data.
+The Unicode license below applies to them as well.
 
 Based in part on mecari-zig (Apache-2.0), including the Unicode tables,
 romanization and TLD lists, and FarmHash adaptation. Its notice follows.
