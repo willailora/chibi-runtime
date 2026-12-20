@@ -86,7 +86,7 @@ dependencies = [
  "chibi-tts",
  "chibi-yomi",
  "fancy-regex",
- "mecari",
+ "mecari-rs",
  "serde_json",
  "unicode-normalization",
 ]
@@ -118,11 +118,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
-name = "mecari"
+name = "mecari-rs"
 version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5f3127d92321db2632b0d18177c19a3fe4ae5cdbd3deebe45bbc41a34a3bd85d"
 dependencies = [
  "caseless",
- "serde_json",
  "unicode-normalization",
  "unicode-segmentation",
 ]

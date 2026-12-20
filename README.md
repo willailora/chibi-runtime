@@ -43,7 +43,7 @@
 | `--yomi <gguf>`・`--yomi-words <tsv>` | chibi-yomi のモデルと英単語の辞書（既定は `yomi\` の中） |
 
 ### 読みとアクセント: Mecari
-読みとアクセントには、Google の [Mecari](https://github.com/google/mecari)（Apache-2.0）を Rust に移した `crates/mecari` を使います。
+読みとアクセントには、Google の [Mecari](https://github.com/google/mecari)（Apache-2.0）を Rust に移した [mecari-rs](https://github.com/willailora/mecari-rs)（[crates.io](https://crates.io/crates/mecari-rs)）を使います。
 exe の隣に `mecari\mecari_prons_pitch.bin`（[models-20261217](https://github.com/google/mecari/releases/tag/models-20261217) の `mecari_prons_pitch.bin.xz` を展開したもの）があれば Mecari、無ければ chibi-yomi で読みます。`--reader yomi` で chibi-yomi に戻せます。
 
 - **C++ と同じ結果**: Rust 版は Google の C++（pymecari 0.3.0 で動かしたもの）と、30,978 文で区切り・読み・アクセントが全部同じでした。ふつうの文 23,978 文と、いろいろな文字をでたらめに混ぜた 7,000 行です。
@@ -96,7 +96,7 @@ A fork of [simulacra-inc/chibi-runtime](https://github.com/simulacra-inc/chibi-r
   Speech is made in memory and only answered; it listens on 127.0.0.1 and refuses requests from other sites' pages.
 - Reading tables: `chibi_words.tsv` beside the exe (86 words common in AI replies) and your own `chibi_words.user.tsv`, one "surface<TAB>reading" a line, read again when they change.
 - Options: `--model` (files or folders, repeatable; default every .gguf in `models`), `--reader mecari|yomi`, `--mecari <bin>`, `--english dictionary|mecari`, `--voice`, `--threads` (default the smaller of the CPUs and 4), `--port` (50032), `--words`, `--yomi`, `--yomi-words`.
-- Reader: `crates/mecari`, a Rust port of Google's [Mecari](https://github.com/google/mecari) (Apache-2.0), when `mecari\mecari_prons_pitch.bin` (from `mecari_prons_pitch.bin.xz` of [models-20261217](https://github.com/google/mecari/releases/tag/models-20261217)) is beside the exe; chibi-yomi otherwise or with `--reader yomi`.
+- Reader: [mecari-rs](https://github.com/willailora/mecari-rs) ([crates.io](https://crates.io/crates/mecari-rs)), a Rust port of Google's [Mecari](https://github.com/google/mecari) (Apache-2.0), when `mecari\mecari_prons_pitch.bin` (from `mecari_prons_pitch.bin.xz` of [models-20261217](https://github.com/google/mecari/releases/tag/models-20261217)) is beside the exe; chibi-yomi otherwise or with `--reader yomi`.
   The port gives the same tokens, readings and accents as the C++ (run through pymecari 0.3.0) on 30,978 sentences: 23,978 ordinary ones and 7,000 random mixes of scripts and symbols.
   Read aloud in the same voice (mio) and transcribed by Cohere Transcribe 2.0 nano, 411 sentences gave a character error rate of 27.79% with Mecari against 29.96% with chibi-yomi
   (manual sentences with English, code and Markdown 36.33% / 39.37%, everyday sentences 5.54% / 5.84%, numbers, Latin and symbols 21.15% / 22.04%; NFKC, lower case, letters and digits only, edit distance, so spelling variants such as 1件 and 一件 count as errors).

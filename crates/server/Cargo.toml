@@ -13,7 +13,7 @@ path = "src/main.rs"
 chibi-core.workspace = true
 chibi-tts = { path = "../tts" }
 chibi-yomi = { path = "../yomi" }
-mecari = { path = "../mecari" }
+mecari = { package = "mecari-rs", version = "0.1.0" }
 serde_json.workspace = true
 fancy-regex = "0.14"
 unicode-normalization = "0.1"

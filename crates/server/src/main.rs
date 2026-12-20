@@ -1,5 +1,5 @@
 //! chibi-tts on Windows (or any native target) as a local speech server: an OpenAI-compatible /v1/audio/speech, a page
-//! to try the voices, and --say for one file. It reads the text with Mecari (crates/mecari) or chibi-yomi, after the
+//! to try the voices, and --say for one file. It reads the text with Mecari (the mecari-rs crate) or chibi-yomi, after the
 //! reading table of DisplayDeck's tools/tts/chibi_tts_server.py, and speaks it with every voice model found.
 //!
 //!   chibi-tts-server [--model <file or folder>]... [--reader mecari|yomi] [--mecari <bin>] [--english dictionary|mecari] [--yomi <gguf>]
