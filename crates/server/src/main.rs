@@ -3,7 +3,7 @@
 //! reading table of DisplayDeck's tools/tts/chibi_tts_server.py, and speaks it with every voice model found.
 //!
 //!   chibi-tts-server [--model <file or folder>]... [--reader mecari|yomi] [--mecari <bin>] [--english dictionary|mecari] [--yomi <gguf>]
-//!                    [--yomi-words <tsv>] [--words <tsv>]... [--voice <name>] [--port 50032] [--threads 4]
+//!                    [--yomi-words <tsv>] [--words <tsv>]... [--voice <name>] [--port 50032] [--threads 4] [--priority above|normal]
 //!   chibi-tts-server --say <text> --output <wav> [--voice <name>] [--speed 1.0]
 //!
 //! By default the models are the .gguf files in models\ beside the executable, the reader is Mecari when
@@ -12,6 +12,7 @@
 //! answer, or the --output file.
 mod frontend;
 mod http;
+mod priority;
 mod reading;
 mod words;
 
@@ -255,6 +256,7 @@ struct Args {
     voice: Option<String>,
     port: u16,
     threads: Option<usize>,
+    above_normal: bool,
     say: Option<String>,
     output: Option<PathBuf>,
     speed: f32,
@@ -262,7 +264,7 @@ struct Args {
 }
 
 const USAGE: &str = "usage: chibi-tts-server [--model <file or folder>]... [--reader mecari|yomi] [--mecari <bin>] [--english dictionary|mecari] [--yomi <gguf>]
-                        [--yomi-words <tsv>] [--words <tsv>]... [--voice <name>] [--port 50032] [--threads <n>]
+                        [--yomi-words <tsv>] [--words <tsv>]... [--voice <name>] [--port 50032] [--threads <n>] [--priority above|normal]
        chibi-tts-server --say <text> --output <wav> [--voice <name>] [--speed 1.0]";
 
 fn args() -> Result<Args, String> {
@@ -270,7 +272,7 @@ fn args() -> Result<Args, String> {
     let mut a = Args {
         models: Vec::new(), reader: None, mecari: here.join("mecari").join("mecari_prons_pitch.bin"), english_dictionary: None,
         yomi: here.join("yomi").join("chibi-yomi.gguf"), yomi_words: here.join("yomi").join("words.tsv"),
-        words: Vec::new(), voice: None, port: 50032, threads: None, say: None, output: None, speed: 1.0, dump: None,
+        words: Vec::new(), voice: None, port: 50032, threads: None, above_normal: true, say: None, output: None, speed: 1.0, dump: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
@@ -298,6 +300,13 @@ fn args() -> Result<Args, String> {
             "--voice" => a.voice = Some(value()?),
             "--port" => a.port = value()?.parse().map_err(|_| "--port takes a number from 1 to 65535".to_string())?,
             "--threads" => a.threads = Some(value()?.parse().ok().filter(|&n: &usize| n >= 1).ok_or("--threads takes a number from 1")?),
+            "--priority" => {
+                a.above_normal = match value()?.as_str() {
+                    "above" => true,
+                    "normal" => false,
+                    _ => return Err("--priority takes above or normal".into()),
+                };
+            }
             "--say" => a.say = Some(value()?),
             "--output" => a.output = Some(value()?.into()),
             "--speed" => a.speed = value()?.parse().map_err(|_| "--speed takes a number such as 1.2".to_string())?,
@@ -375,6 +384,9 @@ fn main() {
             std::process::exit(2);
         }
     };
+    if a.above_normal {
+        priority::raise();
+    }
     if let Some(n) = a.threads {
         // Read once, by chibi-core, before the first product; nothing else runs yet.
         unsafe { std::env::set_var("CHIBI_THREADS", n.to_string()) };
