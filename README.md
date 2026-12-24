@@ -15,10 +15,10 @@
 ### Releases の zip
 | zip | 中身 |
 |---|---|
-| `chibi-tts-server-0.2.0-windows-x64.zip` | exe・chibi-tts の声のモデル（mio・yamato）・Mecari のモデル（読みとアクセント）・chibi-yomi（英単語の辞書と、Mecari を使わないとき）・読みの表 |
-| `chibi-tts-server-0.2.0-windows-x64-voices.zip` | 上に加えて、ルミナ・サナ・ヒカリの声のモデル（使ってよい範囲は zip の `VOICES.txt`） |
+| `chibi-tts-server-0.2.1-windows-x64.zip` | exe・chibi-tts の声のモデル（mio・yamato）・Mecari のモデル（読みとアクセント）・chibi-yomi（英単語の辞書と、Mecari を使わないとき）・読みの表 |
+| `chibi-tts-server-0.2.1-windows-x64-voices.zip` | 上に加えて、ルミナ・サナ・ヒカリの声のモデル（使ってよい範囲は zip の `VOICES.txt`） |
 
-| `chibi-tts-server-0.2.0-windows-x64-avx2.exe` | AVX2 のある CPU（Intel は第 4 世代〔2013 年〕から、AMD は 2015 年ごろから）向けの、1〜2 割速い exe。zip の `chibi-tts-server.exe` と入れ替えて使います（名前を `chibi-tts-server.exe` に変える） |
+| `chibi-tts-server-0.2.1-windows-x64-avx2.exe` | AVX2 のある CPU（Intel は第 4 世代〔2013 年〕から、AMD は 2015 年ごろから）向けの、1〜2 割速い exe。zip の `chibi-tts-server.exe` と入れ替えて使います（名前を `chibi-tts-server.exe` に変える） |
 
 声のモデルは 1 つ 5 MB（int8）、読みのモデルは 41 MB（float32）です。zip の exe はどの 64 ビットの CPU でも動きます。
 
@@ -92,7 +92,7 @@ AVX2 向けの exe（4 スレッド）では、4.0 秒が 0.24 秒、11.5 秒が
 A fork of [simulacra-inc/chibi-runtime](https://github.com/simulacra-inc/chibi-runtime) (6cbf2d3) that adds `chibi-tts-server.exe`: chibi-tts and chibi-yomi as a local speech server on Windows, with no Python and no GPU.
 
 - **[DisplayDeck](https://willlive.itch.io/displaydeck) 2.4.0 (released 2026-12-20) can read its notices with it.** Start the exe, add an engine in DisplayDeck's settings (Pet → Voice → Speech engines → Add engine: type "OpenAI compatible", URL `http://127.0.0.1:50032`), and put a voice name (`lumina`, `sana`, `hikari`, `mio`, `yamato`) in "Voice" under "Pet to configure".
-- [Releases](https://github.com/willailora/chibi-runtime/releases): `chibi-tts-server-0.2.0-windows-x64.zip` (the exe, chibi-tts with mio and yamato, Mecari's model, chibi-yomi, the reading table) and `...-voices.zip`, which adds the voices of Lumina, Sana and Hikari (see `VOICES.txt` in it for what they may be used for). `...-avx2.exe` is a 10 to 20% faster exe for CPUs with AVX2: rename it to `chibi-tts-server.exe` and put it in place of the zip's.
+- [Releases](https://github.com/willailora/chibi-runtime/releases): `chibi-tts-server-0.2.1-windows-x64.zip` (the exe, chibi-tts with mio and yamato, Mecari's model, chibi-yomi, the reading table) and `...-voices.zip`, which adds the voices of Lumina, Sana and Hikari (see `VOICES.txt` in it for what they may be used for). `...-avx2.exe` is a 10 to 20% faster exe for CPUs with AVX2: rename it to `chibi-tts-server.exe` and put it in place of the zip's.
 - `POST /v1/audio/speech` with `{"input", "voice", "speed"}` answers a 24 kHz WAV; `GET /health` lists the voices; `http://127.0.0.1:50032/` is a page to try them, showing the readings; `--say <text> --output <wav>` writes one file.
   Speech is made in memory and only answered; it listens on 127.0.0.1 and refuses requests from other sites' pages.
 - Reading tables: `chibi_words.tsv` beside the exe (86 words common in AI replies) and your own `chibi_words.user.tsv`, one "surface<TAB>reading" a line, read again when they change.
