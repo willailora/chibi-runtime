@@ -2,8 +2,8 @@
 
 **日本語** · [English](#english)
 
-[simulacra-inc/chibi-runtime](https://github.com/simulacra-inc/chibi-runtime)（6cbf2d3）のフォークです。chibi-tts と chibi-yomi を、Windows で Python なしに動かす exe（`chibi-tts-server.exe`）を足しました。
-この PC の中だけで受ける読み上げのサーバーで、GPU は使いません。
+[simulacra-inc/chibi-runtime](https://github.com/simulacra-inc/chibi-runtime) 0.6.0 のフォークです。chibi-tts と chibi-yomi を、Windows で Python なしに動かす exe（`chibi-tts-server.exe`）を足しました。
+この PC の中だけで受ける読み上げのサーバーで、GPU は使いません。版の番号は「元の番号-win.N」です（0.2.1 までは、このフォークだけの番号でした）。
 
 ### DisplayDeck で使う
 **[DisplayDeck](https://willlive.itch.io/displaydeck) 2.4.0（2026 年 12 月 20 日公開）で、この exe の声で知らせを読み上げられます。** ルミナ・サナ・ヒカリ（DisplayDeck のペット）の声は、声を入れた包みに入っています。
@@ -15,10 +15,10 @@
 ### Releases の zip
 | zip | 中身 |
 |---|---|
-| `chibi-tts-server-0.2.1-windows-x64.zip` | exe・chibi-tts の声のモデル（mio・yamato）・Mecari のモデル（読みとアクセント）・chibi-yomi（英単語の辞書と、Mecari を使わないとき）・読みの表 |
-| `chibi-tts-server-0.2.1-windows-x64-voices.zip` | 上に加えて、ルミナ・サナ・ヒカリの声のモデル（使ってよい範囲は zip の `VOICES.txt`） |
+| `chibi-tts-server-0.6.0-win.1-windows-x64.zip` | exe・chibi-tts の声のモデル（mio・yamato）・Mecari のモデル（読みとアクセント）・chibi-yomi（英単語の辞書と、Mecari を使わないとき）・読みの表 |
+| `chibi-tts-server-0.6.0-win.1-windows-x64-voices.zip` | 上に加えて、ルミナ・サナ・ヒカリの声のモデル（使ってよい範囲は zip の `VOICES.txt`） |
 
-| `chibi-tts-server-0.2.1-windows-x64-avx2.exe` | AVX2 のある CPU（Intel は第 4 世代〔2013 年〕から、AMD は 2015 年ごろから）向けの、1〜2 割速い exe。zip の `chibi-tts-server.exe` と入れ替えて使います（名前を `chibi-tts-server.exe` に変える） |
+| `chibi-tts-server-0.6.0-win.1-windows-x64-avx2.exe` | AVX2 のある CPU（Intel は第 4 世代〔2013 年〕から、AMD は 2015 年ごろから）向けの、1〜2 割速い exe。zip の `chibi-tts-server.exe` と入れ替えて使います（名前を `chibi-tts-server.exe` に変える） |
 
 声のモデルは 1 つ 5 MB（int8）、読みのモデルは 41 MB（float32）です。zip の exe はどの 64 ビットの CPU でも動きます。
 
@@ -29,6 +29,16 @@
 - 作った声はメモリの中で作って返すだけで、どこにも残しません（`--output` のファイルを除く）。127.0.0.1 だけで受け、ほかのサイトのページからの頼みは断ります。
 - **読みの表**: exe の隣の `chibi_words.tsv`（AI とのやりとりに出やすい言葉 86 語）と、自分で足す `chibi_words.user.tsv` を、1 行に「表記<タブ>読み」で書きます。書き換えると次の文から使われます。
   英字だけの言葉は chibi-yomi の辞書に、それ以外は読む前に置き換えます。コミットの番号（241d113）は読まず、2026-12-20 は「2026年12月20日」、#123 は「123番」、v5 の v は「ブイ」と読みます。
+- **アクセント**: 読みの表の読みに `'` を書くと、そこで音が下がります。Mecari でも chibi-yomi でも効きます。`'` を書かない行は、今までどおり読み手に任せます。
+
+  | 書き方 | 読み方 |
+  |---|---|
+  | `深津<タブ>フカ'ツ` | 「カ」のあとで下がる |
+  | `猫<タブ>'ネコ` | 下がらない |
+  | `桜<タブ>サクラ'` | 言葉のあと（「が」「は」など）で下がる |
+
+  伸ばす音は「ー」で書きます（京都は `キョ'ート`）。
+- **笑い声**: 「えへへ」「あはは」「うふふ」「あっはっは」などを、書いたとおりに、読み上げの言葉より短い音で笑います（0.2.1 では「えへえ」「はははわ」のように、最後の字を助詞に読み違えました）。「えへへと笑った」のように「と」「って」が続くときは、読みだけを直します。`--laugh off` で切れます。
 
 | 引数 | 意味 |
 |---|---|
@@ -37,6 +47,7 @@
 | `--threads <数>` | 計算に使うスレッドの数（既定は CPU の数と 4 の小さい方） |
 | `--priority normal` | 優先度を通常にする（既定は「通常より少し上」。ほかのアプリが CPU を使い切っているときも、声が遅れない） |
 | `--port <番号>` | 待ち受けるポート（既定 50032） |
+| `--laugh off` | 笑い声をふつうの言葉として読む（既定は on） |
 | `--words <tsv>` | 読みの表。何度でも（後のファイルが勝つ） |
 | `--reader mecari` か `yomi` | 読み手（既定は Mecari のモデルがあれば Mecari） |
 | `--mecari <bin>` | Mecari のモデル（既定は `mecari\mecari_prons_pitch.bin`） |
@@ -79,6 +90,7 @@ AVX2 向けの exe（4 スレッド）では、4.0 秒が 0.24 秒、11.5 秒が
 
 ### 足したもの・変えたもの
 - `crates/server`: exe（文の分け方・無声化の規則・番号への置き換えは js/frontend.js と chibi_tts.text のとおり。手元の 292 文で、番号と高さが Python 版と同じになることを確かめました）。
+- 読みの表のアクセントと笑い声は、元の 0.5.0・0.6.0 が足した仕組み（言葉ごとの読みとアクセント・音ごとの長さ）を、Mecari の読みでも使えるようにしたものです。
 - `crates/core` と `crates/tts`: ネイティブ版で、行列の積・注意の頭・音を作る段をスレッドに分けます（WebAssembly 版は 1 スレッドのまま）。スレッドの数を変えても、出る音はビット単位で同じです。
 
 ### 作り方
@@ -89,14 +101,16 @@ AVX2 向けの exe（4 スレッド）では、4.0 秒が 0.24 秒、11.5 秒が
 <a id="english"></a>
 **English**
 
-A fork of [simulacra-inc/chibi-runtime](https://github.com/simulacra-inc/chibi-runtime) (6cbf2d3) that adds `chibi-tts-server.exe`: chibi-tts and chibi-yomi as a local speech server on Windows, with no Python and no GPU.
+A fork of [simulacra-inc/chibi-runtime](https://github.com/simulacra-inc/chibi-runtime) 0.6.0 that adds `chibi-tts-server.exe`: chibi-tts and chibi-yomi as a local speech server on Windows, with no Python and no GPU. Its versions are upstream's number and -win.N (up to 0.2.1 they were its own).
 
 - **[DisplayDeck](https://willlive.itch.io/displaydeck) 2.4.0 (released 2026-12-20) can read its notices with it.** Start the exe, add an engine in DisplayDeck's settings (Pet → Voice → Speech engines → Add engine: type "OpenAI compatible", URL `http://127.0.0.1:50032`), and put a voice name (`lumina`, `sana`, `hikari`, `mio`, `yamato`) in "Voice" under "Pet to configure".
-- [Releases](https://github.com/willailora/chibi-runtime/releases): `chibi-tts-server-0.2.1-windows-x64.zip` (the exe, chibi-tts with mio and yamato, Mecari's model, chibi-yomi, the reading table) and `...-voices.zip`, which adds the voices of Lumina, Sana and Hikari (see `VOICES.txt` in it for what they may be used for). `...-avx2.exe` is a 10 to 20% faster exe for CPUs with AVX2: rename it to `chibi-tts-server.exe` and put it in place of the zip's.
+- [Releases](https://github.com/willailora/chibi-runtime/releases): `chibi-tts-server-0.6.0-win.1-windows-x64.zip` (the exe, chibi-tts with mio and yamato, Mecari's model, chibi-yomi, the reading table) and `...-voices.zip`, which adds the voices of Lumina, Sana and Hikari (see `VOICES.txt` in it for what they may be used for). `...-avx2.exe` is a 10 to 20% faster exe for CPUs with AVX2: rename it to `chibi-tts-server.exe` and put it in place of the zip's.
 - `POST /v1/audio/speech` with `{"input", "voice", "speed"}` answers a 24 kHz WAV; `GET /health` lists the voices; `http://127.0.0.1:50032/` is a page to try them, showing the readings; `--say <text> --output <wav>` writes one file.
   Speech is made in memory and only answered; it listens on 127.0.0.1 and refuses requests from other sites' pages.
 - Reading tables: `chibi_words.tsv` beside the exe (86 words common in AI replies) and your own `chibi_words.user.tsv`, one "surface<TAB>reading" a line, read again when they change.
-- Options: `--model` (files or folders, repeatable; default every .gguf in `models`), `--reader mecari|yomi`, `--mecari <bin>`, `--english dictionary|mecari`, `--voice`, `--threads` (default the smaller of the CPUs and 4), `--priority normal` (by default the server runs a little above normal priority, so the voice is not late while other programs use every core), `--port` (50032), `--words`, `--yomi`, `--yomi-words`.
+  A `'` in a reading says where the pitch falls, with either reader: `深津<TAB>フカ'ツ` after カ, `サクラ'` after the word, `'ネコ` nowhere. Long vowels are written with ー. A reading without one leaves the accent to the reader, as before.
+- Laughs written in kana (えへへ, あはは, うふふ, あっはっは) are read as written and spoken shorter than words are; 0.2.1 took their last kana for a particle (えへえ, はははわ). Before と or って only the reading is given. `--laugh off` turns this off.
+- Options: `--model` (files or folders, repeatable; default every .gguf in `models`), `--reader mecari|yomi`, `--mecari <bin>`, `--english dictionary|mecari`, `--voice`, `--threads` (default the smaller of the CPUs and 4), `--priority normal` (by default the server runs a little above normal priority, so the voice is not late while other programs use every core), `--port` (50032), `--laugh off`, `--words`, `--yomi`, `--yomi-words`.
 - Reader: [mecari-rs](https://github.com/willailora/mecari-rs) ([crates.io](https://crates.io/crates/mecari-rs)), a Rust port of Google's [Mecari](https://github.com/google/mecari) (Apache-2.0), when `mecari\mecari_prons_pitch.bin` (from `mecari_prons_pitch.bin.xz` of [models-20261217](https://github.com/google/mecari/releases/tag/models-20261217)) is beside the exe; chibi-yomi otherwise or with `--reader yomi`.
   The port gives the same tokens, readings and accents as the C++ (run through pymecari 0.3.0) on 30,978 sentences: 23,978 ordinary ones and 7,000 random mixes of scripts and symbols.
   Read aloud in the same voice (mio) and transcribed by Cohere Transcribe 2.0 nano, 411 sentences gave a character error rate of 27.79% with Mecari against 29.96% with chibi-yomi
@@ -105,7 +119,7 @@ A fork of [simulacra-inc/chibi-runtime](https://github.com/simulacra-inc/chibi-r
   Markdown and code marks (`*`, `` ` ``, `_`, `|`, `^`, `{`, `}`, and `#` not before a digit) are not spoken, as Mecari reads them as アスタリスク and so on. English words in chibi-yomi's dictionary (`yomi\words.tsv`) are turned into kana first (27.91% against 28.32% without it, both before braces were kept silent); `--english mecari` leaves them to Mecari.
 - On an i9-14900K (voice int8, reader float32, reading included): 4.0 s of speech in 0.42 s on one thread and 0.26 s on four; 11.5 s in 1.35 and 0.75 s. The AVX2 exe took 0.24 and 0.63 s on four threads.
 - Your own voice: make it with chibi-tts `add-voice` ([willailora/chibi-tts](https://github.com/willailora/chibi-tts) for an NVIDIA GPU), convert it with `uv run --project reference/tts python reference/tts/convert.py <model folder> models/<name>.gguf --weights q8`, and put it in `models`.
-- Changes: `crates/server` (the exe; on 292 sentences its ids and pitch values match chibi-tts's Python), and native builds split products, attention heads and the vocoder's frames across threads with bit-identical output (WebAssembly stays on one thread).
+- Changes: accents in the reading table and laughs, which use upstream's given readings (0.5.0) and sound lengths (0.6.0) with Mecari too, `crates/server` (the exe; on 292 sentences its ids and pitch values match chibi-tts's Python), and native builds split products, attention heads and the vocoder's frames across threads with bit-identical output (WebAssembly stays on one thread).
 - `cargo build --release -p chibi-tts-server`. No warranty; the code stays under the Apache License 2.0. The crates in the exe are in `THIRD-PARTY-LICENSES.txt`; for the models see [chibi-tts](https://huggingface.co/simulacra-inc/chibi-tts) and [chibi-yomi](https://huggingface.co/simulacra-inc/chibi-yomi); part of the reading table comes from tech.txt of [claude_code_stt_irodoritts](https://github.com/azukizuki/claude_code_stt_irodoritts) (MIT).
 
 ---
