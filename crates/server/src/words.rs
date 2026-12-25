@@ -41,6 +41,12 @@ fn word(surface: &str) -> bool {
     !surface.is_empty() && surface.split([' ', '-', '\'']).all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphabetic()))
 }
 
+/// Whether chibi-yomi's dictionary replaces `surface` by its kana, in any case: four or more ASCII letters, or a phrase of
+/// words joined by single spaces.
+fn english(surface: &str) -> bool {
+    word(surface) && !surface.contains(['-', '\'']) && (surface.contains(' ') || surface.len() >= 4)
+}
+
 fn is_kanji(c: char) -> bool {
     matches!(c as u32, 0x3400..=0x4dbf | 0x4e00..=0x9fff | 0x3005)
 }
@@ -140,13 +146,12 @@ impl Table {
                 }
             }
         }
-        let mut words = Words::default();
-        words.load(&self.base).map_err(|e| format!("chibi-yomi's dictionary: {e}"))?;
+        let mut words = Words::parse(&self.base).map_err(|e| format!("chibi-yomi's dictionary: {e}"))?;
         let mut replacements = Vec::new();
         for (_, (surface, reading)) in &merged {
             // Latin words go into chibi-yomi's dictionary; a surface with a dot, a digit or a mark (Node.js, .py, C#) is
             // replaced instead, longest first, since replacements come before the dictionary.
-            if word(surface) && words.add(surface, &katakana(reading.trim())).is_ok() {
+            if english(surface) && words.add(surface, &katakana(reading.trim())).is_ok() {
                 continue;
             }
             replacements.push((surface.chars().count(), bounded(surface), reading.clone()));

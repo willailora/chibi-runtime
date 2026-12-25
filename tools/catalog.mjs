@@ -1,14 +1,14 @@
 // Writes js/catalog.mjs, the files the npm package fetches by name, as speech.cpp's tools/catalog does for its releases.
 //
 //   node tools/catalog.mjs stage <dir> asr=<checkpoint> tts=<checkpoint> yomi=<checkpoint> llm=<checkpoint>
-//   node tools/catalog.mjs pin
+//   node tools/catalog.mjs pin [<name>...]
 //
 // stage converts each checkpoint named on the command line with reference/<model>/convert.py into
 // <dir>/chibi-<model>/chibi-runtime/chibi-<model>-<int8|int4>.gguf, the folder `hf upload` puts under chibi-runtime/ of
 // the model's Hugging Face repository, and writes each file's size and SHA-256 into the catalog; chibi-yomi's words.tsv
 // is the pinned chibi-yomi package's, which the chibi-yomi repository uploads. pin then reads each repository on Hugging
 // Face at its main revision, refuses a file that is missing or differs from the catalog, and writes the revision, so a
-// release of the package fetches exactly the files it was checked with.
+// release of the package fetches exactly the files it was checked with. With names, pin moves only those.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -42,12 +42,10 @@ export default ${JSON.stringify(catalog, null, 2)};
 /** The catalog's entry for a model, made from MODELS and keeping what an earlier run wrote. */
 function entry(catalog, model) {
   const old = catalog.models.find((m) => m.name === model.name);
+  const kept = { name: model.name, crate: model.crate, repository: model.repository, type: model.type, revision: old?.revision ?? null };
   const files = model.types.map((type) => ({ type, file: `chibi-runtime/${model.name}-${type}.gguf` }));
   if (model.words) files.push({ type: "words", file: "words.tsv" });
-  return {
-    name: model.name, crate: model.crate, repository: model.repository, type: model.type, revision: old?.revision ?? null,
-    files: files.map((f) => ({ ...f, ...(old?.files.find((o) => o.file === f.file) ?? {}), ...f })),
-  };
+  return { ...kept, files: files.map((f) => ({ ...f, ...(old?.files.find((o) => o.file === f.file) ?? {}), ...f })) };
 }
 
 function stage(dir, pairs) {
@@ -79,9 +77,12 @@ function stage(dir, pairs) {
   write(catalog);
 }
 
-async function pin() {
+async function pin(names) {
   const catalog = { models: MODELS.map((m) => entry(read(), m)) };
+  const unknown = names.find((name) => !catalog.models.some((m) => m.name === name));
+  if (unknown) throw new Error(`${unknown} is not a model; the models are ${catalog.models.map((m) => m.name).join(", ")}`);
   for (const e of catalog.models) {
+    if (names.length && !names.includes(e.name)) continue;
     const response = await fetch(`https://huggingface.co/api/models/${e.repository}/revision/main?blobs=true`);
     if (!response.ok) throw new Error(`${e.repository}: ${response.status} ${response.statusText}`);
     const api = await response.json();
@@ -106,5 +107,5 @@ async function pin() {
 
 const [command, ...rest] = process.argv.slice(2);
 if (command === "stage" && rest.length >= 2) stage(rest[0], rest.slice(1));
-else if (command === "pin" && rest.length === 0) await pin();
-else throw new Error("usage: node tools/catalog.mjs stage <dir> <model>=<checkpoint>... | pin");
+else if (command === "pin") await pin(rest);
+else throw new Error("usage: node tools/catalog.mjs stage <dir> <model>=<checkpoint>... | pin [<name>...]");

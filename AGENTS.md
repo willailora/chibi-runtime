@@ -19,11 +19,14 @@ of GGUF, wasm or the browser belongs in a model repository.
   the dumps.
 - `js/` is the npm package chibi-runtime (with `dist/`, as `package.json` lists): `catalog.mjs` names each model's files
   on Hugging Face with their size and SHA-256, `fetch.mjs` fetches and checks them, and `asr.mjs`, `tts.mjs`, `yomi.mjs`
-  and `llm.mjs` each load one model. `layer1.mjs` is a port of `crates/yomi/src/layer1.rs` for a reader of chibi-tts
-  that is not chibi-yomi; `tools/check/layer1.mjs` compares the two on a model file and records the runtime's answers in
-  `test/layer1.json`, and a change to either file changes the other in the same commit. `web/` is the page that tries them, `tools/` builds, serves, measures and writes
-  the catalog, and `assets/` holds the README's images; its badges are drawn outside the repository, as the figures are.
-- `target/`, `dist/` and `reference/*/out/` are generated. Model files and audio stay out of Git.
+  and `llm.mjs` each load one model. `layer1.mjs` is a port of `crates/yomi/src/layer1.rs`: a change to either changes
+  the other in the same commit, and `tools/check/layer1.mjs` compares the two and writes `test/layer1.json`.
+- `web/` is the page that tries the models, `examples/` holds pages that show one use, and `tools/` builds, serves,
+  measures and writes the catalog. The figures and badges in `assets/` are drawn outside the repository.
+- `mecari/` is the npm package chibi-runtime-mecari, Google's Mecari as a reader of chibi-tts; `mecari/AGENTS.md` says how
+  it is updated and released. chibi-runtime-lexibit, another reader, is its author's package
+  (github.com/sizumita/lexibit-yomi), and no copy of it is kept here.
+- `target/`, `dist/`, `mecari/google/` and `reference/*/out/` are generated. Model files and audio stay out of Git.
 
 ## GGUF
 
@@ -73,13 +76,23 @@ of GGUF, wasm or the browser belongs in a model repository.
   npm publish chibi-runtime-<version>.tgz        # the tarball that was tried, not a new build
   ```
 
+- The package's `dist/` is what `node tools/build.mjs` gives at its tag, with the Rust of `rust-toolchain.toml` and the
+  wasm-bindgen of `Cargo.toml`, so that anyone can rebuild it and compare. A newer Rust is a commit of its own.
 - `stage` converts the pinned checkpoints (`convert.py --pinned`) and writes the files' sizes and hashes into
   `js/catalog.mjs`; `pin` refuses a file on Hugging Face that differs from them and writes each repository's revision.
-  The package's version follows the models' (0.1.0 first), and its Git tag is `v<version>`.
+  The package's version began at the models' 0.1.0 and goes on by itself: a release that adds to or changes the
+  interface raises the minor version, one that only fixes or speeds it up raises the patch. Its Git tag is `v<version>`.
+- A package runs only code it holds. What it fetches when it runs is data, a model or a dictionary, checked against
+  the size and SHA-256 the package names; a reviewer of the package reads all it can run.
+- The reader packages use `fetchBytes` and `fetchChecked` of the package's root, and `layer1` (with `long`) and `load`'s
+  `reader` of `chibi-runtime/tts`; they have no `read_layer1_with_words`, so a Speaker with one refuses `words`. Before a
+  release that changes one of these, try both in `examples/readers/`, release chibi-runtime-mecari with it, and tell
+  chibi-runtime-lexibit's author what changes.
 
 ## Workflow
 
 - Before committing: `cargo test --release`, `node tools/build.mjs`, and the check and bench of each model the change
   touches. Speed is measured in headless Chromium on the Mac; phones at milestones.
 - Commit to main as the work goes, with one English sentence in the imperative and a body that says what and why.
-- No docs/: this file and a short README.md are the documentation.
+- No docs/: AGENTS.md and README.md are the documentation, and both stay short. What concerns one folder goes in that
+  folder's own README.md or AGENTS.md, and why something changed goes in the commit message.

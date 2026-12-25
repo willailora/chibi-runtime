@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use chibi_tts::model::{Model, Options};
+use chibi_yomi::words::Words;
 use unicode_normalization::UnicodeNormalization;
 
 use frontend::{Inventory, finished, sentences, shorter};
@@ -90,15 +91,15 @@ impl Engine {
         let normalized: String = piece.nfkc().collect();
         let (tokens, layer) = match &self.reader {
             Reader::Yomi(reader) => {
-                let text = table.words.substitute(normalized.trim());
+                let (text, spans) = table.words.find(normalized.trim(), &Words::default());
                 // Longer than chibi-yomi reads: in pieces.
-                let Ok(read) = reader.read(&text) else { return Read::TooLong };
+                let Ok(read) = reader.read(&text, &spans) else { return Read::TooLong };
                 let layer = chibi_yomi::layer1::layer1(&text, &read.tokens, &read.long);
                 (read.tokens, layer)
             }
             Reader::Mecari(model) => {
                 // Mecari normalizes the text itself; NFKC before it makes ℃ into °C, which it reads as ど しー.
-                let text = table.words.substitute(&reading::quiet_marks(piece.trim()));
+                let (text, _) = table.words.find(&reading::quiet_marks(piece.trim()), &Words::default());
                 let Ok(analysis) = mecari::Analyzer::new(model).analyze(&text) else { return Read::Nothing };
                 let tokens = reading::reading(&analysis.tokens);
                 let layer = chibi_yomi::layer1::layer1(normalized.trim(), &tokens, &[]);
@@ -145,7 +146,7 @@ impl Engine {
         let Some((ids, stress)) = voice.inventory.from_layer1(&layer.symbols, &layer.pitch) else { return Ok(()) };
         if ids.len() <= voice.model.config.max_tokens - TOKEN_MARGIN {
             let options = Options { voice: index, speed, pitch_shift: 0.0, pitch_range: 1.0, seed: speech.readings.len() as u32 };
-            match voice.model.synthesize(&ids, &stress, &options, None, None) {
+            match voice.model.synthesize::<String>(&ids, &stress, &options, None, None, Ok) {
                 Ok(out) => {
                     speech.audio.extend(out.audio);
                     speech.readings.push(tokens);
@@ -362,7 +363,7 @@ fn load(a: &Args) -> Result<Engine, String> {
         let base = if a.english_dictionary.unwrap_or_else(|| a.yomi_words.is_file()) {
             std::fs::read_to_string(&a.yomi_words).map_err(|e| format!("{}: {e}", a.yomi_words.display()))?
         } else {
-            format!("{}\n", chibi_yomi::words::HEADER)
+            "chibi-yomi-words 2\n".to_string()
         };
         (Reader::Mecari(model), base)
     } else {
