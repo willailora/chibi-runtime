@@ -1,14 +1,16 @@
-# このフォークについて / About this fork
+# chibi-tts-win
 
 **日本語** · [English](#english)
 
-[simulacra-inc/chibi-runtime](https://github.com/simulacra-inc/chibi-runtime) 0.6.0 のフォークです。chibi-tts と chibi-yomi を、Windows で Python なしに動かす exe（`chibi-tts-server.exe`）を足しました。
-この PC の中だけで受ける読み上げのサーバーで、GPU は使いません。版の番号は「元の番号-win.N」です（0.2.1 までは、このフォークだけの番号でした）。
+日本語の小さな音声合成 [chibi-tts](https://github.com/simulacra-inc/chibi-tts) を、Windows で動かす exe（`chibi-tts-server.exe`）です。Python も GPU も要りません。この PC の中だけで受ける、読み上げのサーバーです。
+
+[simulacra-inc/chibi-runtime](https://github.com/simulacra-inc/chibi-runtime) 0.6.0 のフォークで、公式のものではありません。元のリポジトリが配っているのは、ブラウザと Node.js で動く部品です。Windows の exe は、ここで作って配っています。
+版の番号は「元の番号-win.N」です（0.2.1 までは、このフォークだけの番号でした）。リポジトリの名前は 2026 年 12 月 25 日に chibi-runtime から変えました。
 
 ### DisplayDeck で使う
 **[DisplayDeck](https://willlive.itch.io/displaydeck) 2.4.0（2026 年 12 月 20 日公開）で、この exe の声で知らせを読み上げられます。** ルミナ・サナ・ヒカリ（DisplayDeck のペット）の声は、声を入れた包みに入っています。
 
-1. [Releases](https://github.com/willailora/chibi-runtime/releases) から zip を落として展開し、`chibi-tts-server.exe` を起動します（黒い窓が開いている間、動いています）。
+1. [Releases](https://github.com/willailora/chibi-tts-win/releases) から zip を落として展開し、`chibi-tts-server.exe` を起動します（黒い窓が開いている間、動いています）。
 2. DisplayDeck の設定画面で「ペット → 声 → 声のエンジン」の「エンジンを追加」を押し、種類を「OpenAI 互換」、URL を `http://127.0.0.1:50032` にします。
 3. 「声を設定するペット」でペットを選び、「Voice」に声の名前（`lumina`・`sana`・`hikari`・`mio`・`yamato`）を入れます。
 
@@ -101,10 +103,12 @@ AVX2 向けの exe（4 スレッド）では、4.0 秒が 0.24 秒、11.5 秒が
 <a id="english"></a>
 **English**
 
-A fork of [simulacra-inc/chibi-runtime](https://github.com/simulacra-inc/chibi-runtime) 0.6.0 that adds `chibi-tts-server.exe`: chibi-tts and chibi-yomi as a local speech server on Windows, with no Python and no GPU. Its versions are upstream's number and -win.N (up to 0.2.1 they were its own).
+[chibi-tts](https://github.com/simulacra-inc/chibi-tts), a small Japanese speech synthesizer, on Windows as one exe (`chibi-tts-server.exe`): a local speech server that needs no Python and no GPU.
+
+It is a fork of [simulacra-inc/chibi-runtime](https://github.com/simulacra-inc/chibi-runtime) 0.6.0 and not official. Upstream's package runs in the browser and Node.js; the Windows exe is built and released here. Its versions are upstream's number and -win.N (up to 0.2.1 they were its own). The repository was named chibi-runtime until 2026-12-25.
 
 - **[DisplayDeck](https://willlive.itch.io/displaydeck) 2.4.0 (released 2026-12-20) can read its notices with it.** Start the exe, add an engine in DisplayDeck's settings (Pet → Voice → Speech engines → Add engine: type "OpenAI compatible", URL `http://127.0.0.1:50032`), and put a voice name (`lumina`, `sana`, `hikari`, `mio`, `yamato`) in "Voice" under "Pet to configure".
-- [Releases](https://github.com/willailora/chibi-runtime/releases): `chibi-tts-server-0.6.0-win.1-windows-x64.zip` (the exe, chibi-tts with mio and yamato, Mecari's model, chibi-yomi, the reading table) and `...-voices.zip`, which adds the voices of Lumina, Sana and Hikari (see `VOICES.txt` in it for what they may be used for). `...-avx2.exe` is a 10 to 20% faster exe for CPUs with AVX2: rename it to `chibi-tts-server.exe` and put it in place of the zip's.
+- [Releases](https://github.com/willailora/chibi-tts-win/releases): `chibi-tts-server-0.6.0-win.1-windows-x64.zip` (the exe, chibi-tts with mio and yamato, Mecari's model, chibi-yomi, the reading table) and `...-voices.zip`, which adds the voices of Lumina, Sana and Hikari (see `VOICES.txt` in it for what they may be used for). `...-avx2.exe` is a 10 to 20% faster exe for CPUs with AVX2: rename it to `chibi-tts-server.exe` and put it in place of the zip's.
 - `POST /v1/audio/speech` with `{"input", "voice", "speed"}` answers a 24 kHz WAV; `GET /health` lists the voices; `http://127.0.0.1:50032/` is a page to try them, showing the readings; `--say <text> --output <wav>` writes one file.
   Speech is made in memory and only answered; it listens on 127.0.0.1 and refuses requests from other sites' pages.
 - Reading tables: `chibi_words.tsv` beside the exe (86 words common in AI replies) and your own `chibi_words.user.tsv`, one "surface<TAB>reading" a line, read again when they change.
