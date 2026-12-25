@@ -27,14 +27,10 @@ pub fn kana(written: &str) -> String {
     }).collect()
 }
 
-/// The frames of a laugh's sounds `symbols`, from those chibi-tts gave: an h of 4 frames (43 ms) and a vowel of at most 12
-/// at speed 1.
-pub fn shorten(symbols: &[String], frames: &mut [usize], speed: f32) {
-    let at_speed = |n: f32| (n / speed).round().max(2.0) as usize;
-    for (symbol, n) in symbols.iter().zip(frames) {
-        *n = (*n).min(match symbol.as_str() {
-            "h" | "hy" | "f" => at_speed(4.0),
-            _ => at_speed(12.0),
-        });
+/// The frames of a laugh's sounds, from those chibi-tts gave: 0.7 of them, as upstream's README shortens one. Chosen by ear
+/// (2026-12-25, Lumina's voice) over a longer h and vowels of 12 or 8 frames.
+pub fn shorten(frames: &mut [usize]) {
+    for n in frames {
+        *n = ((*n as f32 * 0.7).round() as usize).max(1);
     }
 }

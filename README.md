@@ -33,9 +33,9 @@
 
   | 書き方 | 読み方 |
   |---|---|
-  | `深津<タブ>フカ'ツ` | 「カ」のあとで下がる |
-  | `猫<タブ>'ネコ` | 下がらない |
-  | `桜<タブ>サクラ'` | 言葉のあと（「が」「は」など）で下がる |
+  | `箸<タブ>ハ'シ` | 「ハ」のあとで下がる |
+  | `橋<タブ>ハシ'` | 言葉のあと（「が」「は」など）で下がる |
+  | `端<タブ>'ハシ` | 下がらない |
 
   伸ばす音は「ー」で書きます（京都は `キョ'ート`）。
 - **笑い声**: 「えへへ」「あはは」「うふふ」「あっはっは」などを、書いたとおりに、読み上げの言葉より短い音で笑います（0.2.1 では「えへえ」「はははわ」のように、最後の字を助詞に読み違えました）。「えへへと笑った」のように「と」「って」が続くときは、読みだけを直します。`--laugh off` で切れます。
@@ -108,7 +108,7 @@ A fork of [simulacra-inc/chibi-runtime](https://github.com/simulacra-inc/chibi-r
 - `POST /v1/audio/speech` with `{"input", "voice", "speed"}` answers a 24 kHz WAV; `GET /health` lists the voices; `http://127.0.0.1:50032/` is a page to try them, showing the readings; `--say <text> --output <wav>` writes one file.
   Speech is made in memory and only answered; it listens on 127.0.0.1 and refuses requests from other sites' pages.
 - Reading tables: `chibi_words.tsv` beside the exe (86 words common in AI replies) and your own `chibi_words.user.tsv`, one "surface<TAB>reading" a line, read again when they change.
-  A `'` in a reading says where the pitch falls, with either reader: `深津<TAB>フカ'ツ` after カ, `サクラ'` after the word, `'ネコ` nowhere. Long vowels are written with ー. A reading without one leaves the accent to the reader, as before.
+  A `'` in a reading says where the pitch falls, with either reader: `箸<TAB>ハ'シ` after ハ, `橋<TAB>ハシ'` after the word, `端<TAB>'ハシ` nowhere. Long vowels are written with ー. A reading without one leaves the accent to the reader, as before.
 - Laughs written in kana (えへへ, あはは, うふふ, あっはっは) are read as written and spoken shorter than words are; 0.2.1 took their last kana for a particle (えへえ, はははわ). Before と or って only the reading is given. `--laugh off` turns this off.
 - Options: `--model` (files or folders, repeatable; default every .gguf in `models`), `--reader mecari|yomi`, `--mecari <bin>`, `--english dictionary|mecari`, `--voice`, `--threads` (default the smaller of the CPUs and 4), `--priority normal` (by default the server runs a little above normal priority, so the voice is not late while other programs use every core), `--port` (50032), `--laugh off`, `--words`, `--yomi`, `--yomi-words`.
 - Reader: [mecari-rs](https://github.com/willailora/mecari-rs) ([crates.io](https://crates.io/crates/mecari-rs)), a Rust port of Google's [Mecari](https://github.com/google/mecari) (Apache-2.0), when `mecari\mecari_prons_pitch.bin` (from `mecari_prons_pitch.bin.xz` of [models-20261217](https://github.com/google/mecari/releases/tag/models-20261217)) is beside the exe; chibi-yomi otherwise or with `--reader yomi`.

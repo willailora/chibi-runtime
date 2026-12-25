@@ -152,7 +152,7 @@ impl Engine {
             let options = Options { voice: index, speed, pitch_shift: 0.0, pitch_range: 1.0, seed: speech.readings.len() as u32 };
             let timing = |mut frames: Vec<usize>| {
                 for laugh in laughs {
-                    laugh::shorten(&layer.symbols[laugh.clone()], &mut frames[laugh], speed);
+                    laugh::shorten(&mut frames[laugh]);
                 }
                 Ok::<_, String>(frames)
             };

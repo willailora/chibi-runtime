@@ -303,8 +303,7 @@ fn hold_laughs(text: &str, pattern: &Regex, given: &mut Vec<Given>) -> String {
             continue;
         }
         out.push_str(&text[done..m.start()]);
-        let accent = if told { 0 } else { 1 };
-        out += &Prepared::hold(given, Given { written: m.as_str().to_string(), kana, accent, laugh: !told });
+        out += &Prepared::hold(given, Given { written: m.as_str().to_string(), kana, accent: 0, laugh: !told });
         if !told && rest.chars().next().is_some_and(|c| !c.is_ascii_punctuation() && !"、。，．！？…‥「」『』（）・".contains(c)) {
             out.push('、');
         }
@@ -390,14 +389,14 @@ mod tests {
     #[test]
     fn laughs_are_found() {
         for (text, want, laughs) in [
-            ("えへへ、ほめられちゃった。", "えへへ、ほめられちゃった。", vec!["エ'ヘヘ*"]),
-            ("うれしいなえへへ♪", "うれしいなえへへ、♪", vec!["エ'ヘヘ*"]),
-            ("はははは！ アハハハッ 参った", "はははは！ アハハハッ、 参った", vec!["ハ'ハハハ*", "ア'ハハハッ*"]),
-            ("あっはっは〜。ふふ。", "あっはっは〜。ふふ。", vec!["ア'ッハッハー*", "フ'フ*"]),
-            ("ははっ、そうか", "ははっ、そうか", vec!["ハ'ハッ*"]),
+            ("えへへ、ほめられちゃった。", "えへへ、ほめられちゃった。", vec!["'エヘヘ*"]),
+            ("うれしいなえへへ♪", "うれしいなえへへ、♪", vec!["'エヘヘ*"]),
+            ("はははは！ アハハハッ 参った", "はははは！ アハハハッ、 参った", vec!["'ハハハハ*", "'アハハハッ*"]),
+            ("あっはっは〜。ふふ。", "あっはっは〜。ふふ。", vec!["'アッハッハー*", "'フフ*"]),
+            ("ははっ、そうか", "ははっ、そうか", vec!["'ハハッ*"]),
             ("えへへと笑い、うふふって言う", "えへへと笑い、うふふって言う", vec!["'エヘヘ", "'ウフフ"]),
             // Words, not laughs.
-            ("ははは元気。はは、ほほ。ふふく、へへん、いははは", "ははは元気。はは、ほほ。ふふく、へへん、いははは", vec!["ハ'ハハ*"]),
+            ("ははは元気。はは、ほほ。ふふく、へへん、いははは", "ははは元気。はは、ほほ。ふふく、へへん、いははは", vec!["'ハハハ*"]),
         ] {
             let want_text = if text.starts_with("ははは元気") { "ははは、元気。はは、ほほ。ふふく、へへん、いははは" } else { want };
             let (out, words) = given("", "", text);
