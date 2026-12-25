@@ -1,6 +1,7 @@
 //! Mecari's analysis of a sentence as the reading chibi-yomi's layer1 takes, such as キョ'ーワ/イ'ー/テ'ンキデスネ:
 //! upstream js/mecari.mjs's reading(), in Rust.
-use mecari::Token;
+use chibi_yomi::words::Span;
+use mecari::{Analyzer, Part, Token};
 
 const SMALL: &str = "ぁぃぅぇぉゃゅょゎァィゥェォャュョヮ";
 
@@ -29,6 +30,80 @@ fn moras(pron: &str) -> Vec<String> {
         } else {
             out.push(c.to_string());
         }
+    }
+    out
+}
+
+/// The word of a span as Mecari would give it: a phrase that starts with it, and the pitch falls where the span says.
+fn word(span: &Span) -> Token {
+    let kana: String = chibi_yomi::words::split_moras(&span.kana).into_iter().take(span.accent.unwrap_or(0)).collect();
+    let part = Part { pron: span.kana.clone(), special: false, foreign: false, accent: Some((true, moras(&kana).len() as u8)) };
+    Token { surface: span.kana.clone(), start: span.start, end: span.end, norm_start: 0, norm_end: 0, semiotic: None, parts: vec![part] }
+}
+
+/// `tokens` with the words of `spans` in place of what they have there; None where a token is only partly in a span.
+fn placed(tokens: &[Token], spans: &[Span]) -> Option<Vec<Token>> {
+    let mut out = Vec::with_capacity(tokens.len());
+    let mut rest = tokens.iter().peekable();
+    for span in spans {
+        while let Some(token) = rest.next_if(|t| t.end <= span.start) {
+            out.push(token.clone());
+        }
+        while let Some(token) = rest.next_if(|t| t.start < span.end) {
+            if token.start < span.start || token.end > span.end {
+                return None;
+            }
+        }
+        out.push(word(span));
+    }
+    out.extend(rest.cloned());
+    Some(out)
+}
+
+/// Mecari's tokens of `text` with the words of `spans` read as given. Where Mecari joins a word as written to what is beside
+/// it, the text is analyzed with the words' kana instead, and where it joins those too, the text around them on its own.
+pub fn tokens(analyzer: &Analyzer, text: &str, spans: &[Span]) -> Option<Vec<Token>> {
+    let analyze = |text: &str| analyzer.analyze(text).ok().map(|a| a.tokens);
+    if let Some(tokens) = placed(&analyze(text)?, spans) {
+        return Some(tokens);
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut around = Vec::new();
+    let (mut kana, mut kana_spans, mut done, mut count) = (String::new(), Vec::new(), 0, 0);
+    for span in spans {
+        let before: String = chars[done..span.start].iter().collect();
+        let start = count + span.start - done;
+        count = start + span.kana.chars().count();
+        kana_spans.push(Span { start, end: count, ..span.clone() });
+        kana = kana + &before + &span.kana;
+        around.push(before);
+        done = span.end;
+    }
+    let last: String = chars[done..].iter().collect();
+    if let Some(tokens) = placed(&analyze(&(kana + &last))?, &kana_spans) {
+        return Some(tokens);
+    }
+    let mut out = Vec::new();
+    for (before, span) in around.iter().zip(spans) {
+        out.extend(analyze(before).unwrap_or_default());
+        out.push(word(span));
+    }
+    out.extend(analyze(&last).unwrap_or_default());
+    Some(out)
+}
+
+/// Where layer 1's `symbols` have the laughs, of these kana in order, of a reading: each is a phrase of its own.
+pub fn laughs(reading: &str, laughs: &[String], symbols: &[String]) -> Vec<std::ops::Range<usize>> {
+    let phones: Vec<usize> = (0..symbols.len()).filter(|&i| !matches!(symbols[i].as_str(), "<bos>" | "<eos>" | "<sp>" | "_" | "?" | "!")).collect();
+    let mut left = laughs.iter().peekable();
+    let (mut out, mut at) = (Vec::new(), 0);
+    for phrase in reading.split(['/', '_']) {
+        let kana = phrase.replace('\'', "");
+        let count = chibi_yomi::layer1::moras_of(&kana).map_or(0, |m| m.iter().map(Vec::len).sum());
+        if left.next_if(|l| **l == kana).is_some() && count > 0 && at + count <= phones.len() {
+            out.push(phones[at]..phones[at + count - 1] + 1);
+        }
+        at += count;
     }
     out
 }
@@ -136,6 +211,38 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn given_words_take_the_place_of_their_tokens() {
+        // 今日/深津/が/来: the token at each two characters or one, as Mecari gives them.
+        let sentence = |cuts: &[(usize, usize, &str, bool, u8)]| -> Vec<Token> {
+            cuts.iter().map(|&(start, end, pron, starts, falls)| Token { start, end, ..token(&[(pron, Some((starts, falls)))]) }).collect()
+        };
+        let span = |start, end, kana: &str, accent| Span { start, end, kana: kana.into(), accent: Some(accent) };
+        let whole = sentence(&[(0, 2, "きょー", true, 1), (2, 4, "ふかづ", false, 0), (4, 5, "が", false, 1), (5, 6, "き", true, 0)]);
+        for (tokens, span, want) in [
+            // The word starts a phrase, and one after it with a fall of its own keeps the word's.
+            (&whole, span(2, 4, "フカツ", 2), Some("キョ'ー/フカ'ツガ/キ")),
+            (&whole, span(2, 4, "フカツ", 3), Some("キョ'ー/フカツ'ガ/キ")),
+            // A word that does not fall leaves the fall to what follows.
+            (&whole, span(2, 4, "フカツ", 0), Some("キョ'ー/フカツガ'/キ")),
+            // Two tokens in one word, and a word that ends or starts inside a token.
+            (&whole, span(2, 5, "フカツガ", 1), Some("キョ'ー/フ'カツガ/キ")),
+            (&whole, span(1, 4, "フカツ", 1), None),
+            (&whole, span(2, 3, "フカ", 1), None),
+        ] {
+            assert_eq!(placed(tokens, &[span.clone()]).map(|t| reading(&t)).as_deref(), want, "{span:?}");
+        }
+    }
+
+    #[test]
+    fn a_laugh_is_a_phrase_of_the_symbols() {
+        let reading = "ウレシ'ーナ/エ'ヘヘ_ハハ'ワ_ア'ッハッハ";
+        let layer = chibi_yomi::layer1::layer1("。", reading, &[]).unwrap();
+        let found = laughs(reading, &["エヘヘ".into(), "アッハッハ".into()], &layer.symbols);
+        let found: Vec<String> = found.into_iter().map(|r| layer.symbols[r].join(" ")).collect();
+        assert_eq!(found, ["e h e h e", "a cl h a cl h a"]);
     }
 
     #[test]

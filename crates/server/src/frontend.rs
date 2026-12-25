@@ -129,7 +129,7 @@ fn space(c: char) -> bool {
 }
 
 fn has_text(s: &str) -> bool {
-    s.chars().any(char::is_alphanumeric)
+    s.chars().any(|c| c.is_alphanumeric() || crate::words::is_held(c))
 }
 
 /// chibi_tts.text.sentences.

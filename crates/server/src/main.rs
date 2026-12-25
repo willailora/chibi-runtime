@@ -3,7 +3,7 @@
 //! reading table of DisplayDeck's tools/tts/chibi_tts_server.py, and speaks it with every voice model found.
 //!
 //!   chibi-tts-server [--model <file or folder>]... [--reader mecari|yomi] [--mecari <bin>] [--english dictionary|mecari] [--yomi <gguf>]
-//!                    [--yomi-words <tsv>] [--words <tsv>]... [--voice <name>] [--port 50032] [--threads 4] [--priority above|normal]
+//!                    [--yomi-words <tsv>] [--words <tsv>]... [--voice <name>] [--laugh on|off] [--port 50032] [--threads 4] [--priority above|normal]
 //!   chibi-tts-server --say <text> --output <wav> [--voice <name>] [--speed 1.0]
 //!
 //! By default the models are the .gguf files in models\ beside the executable, the reader is Mecari when
@@ -12,6 +12,7 @@
 //! answer, or the --output file.
 mod frontend;
 mod http;
+mod laugh;
 mod priority;
 mod reading;
 mod words;
@@ -20,11 +21,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use chibi_tts::model::{Model, Options};
-use chibi_yomi::words::Words;
 use unicode_normalization::UnicodeNormalization;
 
 use frontend::{Inventory, finished, sentences, shorter};
-use words::Table;
+use words::{Prepared, Table};
 
 const PEAK: f32 = 0.99;
 const TOKEN_MARGIN: usize = 12;
@@ -40,9 +40,10 @@ pub enum Reader {
     Yomi(chibi_yomi::model::Model<'static>),
 }
 
-/// What a reader gave for a piece: its reading and layer 1, or that the piece is longer than it reads.
+/// What a reader gave for a piece: its reading, layer 1 and the laughs among its symbols, or that the piece is longer than it
+/// reads.
 enum Read {
-    Layer(String, chibi_yomi::layer1::Layer1),
+    Layer(String, chibi_yomi::layer1::Layer1, Vec<std::ops::Range<usize>>),
     TooLong,
     Nothing,
 }
@@ -86,28 +87,31 @@ impl Engine {
         }
     }
 
-    /// A piece read as layer 1: the table's English words as kana, then the reader.
-    fn read(&self, piece: &str, table: &Table) -> Read {
+    /// A piece read as layer 1: the table's English words as kana, then the reader, with the readings given for words.
+    fn read(&self, piece: &str, prepared: &Prepared) -> Read {
         let normalized: String = piece.nfkc().collect();
-        let (tokens, layer) = match &self.reader {
+        let (tokens, layer, laughs) = match &self.reader {
             Reader::Yomi(reader) => {
-                let (text, spans) = table.words.find(normalized.trim(), &Words::default());
+                let piece = prepared.piece(normalized.trim(), |written| written.nfkc().collect());
                 // Longer than chibi-yomi reads: in pieces.
-                let Ok(read) = reader.read(&text, &spans) else { return Read::TooLong };
-                let layer = chibi_yomi::layer1::layer1(&text, &read.tokens, &read.long);
-                (read.tokens, layer)
+                let Ok(read) = reader.read(&piece.text, &piece.spans) else { return Read::TooLong };
+                let layer = chibi_yomi::layer1::layer1(&piece.text, &read.tokens, &read.long);
+                (read.tokens, layer, piece.laughs)
             }
             Reader::Mecari(model) => {
                 // Mecari normalizes the text itself; NFKC before it makes ℃ into °C, which it reads as ど しー.
-                let (text, _) = table.words.find(&reading::quiet_marks(piece.trim()), &Words::default());
-                let Ok(analysis) = mecari::Analyzer::new(model).analyze(&text) else { return Read::Nothing };
-                let tokens = reading::reading(&analysis.tokens);
+                let piece = prepared.piece(&reading::quiet_marks(piece.trim()), str::to_string);
+                let Some(tokens) = reading::tokens(&mecari::Analyzer::new(model), &piece.text, &piece.spans) else { return Read::Nothing };
+                let tokens = reading::reading(&tokens);
                 let layer = chibi_yomi::layer1::layer1(normalized.trim(), &tokens, &[]);
-                (tokens, layer)
+                (tokens, layer, piece.laughs)
             }
         };
         match layer {
-            Ok(layer) => Read::Layer(tokens, layer),
+            Ok(layer) => {
+                let laughs = reading::laughs(&tokens, &laughs, &layer.symbols);
+                Read::Layer(tokens, layer, laughs)
+            }
             Err(_) => Read::Nothing,
         }
     }
@@ -123,8 +127,8 @@ impl Engine {
             .or_else(|| self.names.iter().find(|(n, _, _)| *n == self.default_voice)).expect("the default voice");
         let model = &self.voices[*m];
         let mut speech = Speech { audio: Vec::new(), sample_rate: model.model.config.sample_rate as u32, readings: Vec::new() };
-        for sentence in sentences(&finished(&prepared)) {
-            self.say(&sentence, model, *v, speed, &table, &mut speech)?;
+        for sentence in sentences(&finished(&prepared.text)) {
+            self.say(&sentence, model, *v, speed, &prepared, &mut speech)?;
         }
         if speech.readings.is_empty() {
             return Err(Fail::NothingToSay);
@@ -137,16 +141,22 @@ impl Engine {
     }
 
     /// chibi_tts.speak's say: one piece read and spoken, or cut shorter where it is too long; the n-th utterance has seed n.
-    fn say(&self, piece: &str, voice: &Voice, index: usize, speed: f32, table: &Table, speech: &mut Speech) -> Result<(), Fail> {
-        let (tokens, layer) = match self.read(piece, table) {
-            Read::Layer(tokens, layer) => (tokens, layer),
-            Read::TooLong => return self.pieces(piece, voice, index, speed, table, speech),
+    fn say(&self, piece: &str, voice: &Voice, index: usize, speed: f32, prepared: &Prepared, speech: &mut Speech) -> Result<(), Fail> {
+        let (tokens, layer, laughs) = match self.read(piece, prepared) {
+            Read::Layer(tokens, layer, laughs) => (tokens, layer, laughs),
+            Read::TooLong => return self.pieces(piece, voice, index, speed, prepared, speech),
             Read::Nothing => return Ok(()),
         };
         let Some((ids, stress)) = voice.inventory.from_layer1(&layer.symbols, &layer.pitch) else { return Ok(()) };
         if ids.len() <= voice.model.config.max_tokens - TOKEN_MARGIN {
             let options = Options { voice: index, speed, pitch_shift: 0.0, pitch_range: 1.0, seed: speech.readings.len() as u32 };
-            match voice.model.synthesize::<String>(&ids, &stress, &options, None, None, Ok) {
+            let timing = |mut frames: Vec<usize>| {
+                for laugh in laughs {
+                    laugh::shorten(&layer.symbols[laugh.clone()], &mut frames[laugh], speed);
+                }
+                Ok::<_, String>(frames)
+            };
+            match voice.model.synthesize(&ids, &stress, &options, None, None, timing) {
                 Ok(out) => {
                     speech.audio.extend(out.audio);
                     speech.readings.push(tokens);
@@ -156,16 +166,16 @@ impl Engine {
                 Err(e) => return Err(Fail::Model(e)),
             }
         }
-        self.pieces(piece, voice, index, speed, table, speech)
+        self.pieces(piece, voice, index, speed, prepared, speech)
     }
 
-    fn pieces(&self, piece: &str, voice: &Voice, index: usize, speed: f32, table: &Table, speech: &mut Speech) -> Result<(), Fail> {
+    fn pieces(&self, piece: &str, voice: &Voice, index: usize, speed: f32, prepared: &Prepared, speech: &mut Speech) -> Result<(), Fail> {
         let parts = shorter(piece);
         if parts.is_empty() {
             return Err(Fail::TooLong);
         }
         for part in parts {
-            self.say(&part, voice, index, speed, table, speech)?;
+            self.say(&part, voice, index, speed, prepared, speech)?;
         }
         Ok(())
     }
@@ -179,21 +189,21 @@ impl Engine {
         let voice = &self.voices[*m];
         let mut out = Vec::new();
         let limit = voice.model.config.max_tokens - TOKEN_MARGIN;
-        fn walk(engine: &Engine, piece: &str, voice: &Voice, table: &Table, limit: usize, out: &mut Vec<(Vec<usize>, Vec<usize>)>) {
-            let layer = match engine.read(piece, table) {
-                Read::Layer(_, layer) => layer,
-                Read::TooLong => return shorter(piece).iter().for_each(|p| walk(engine, p, voice, table, limit, out)),
+        fn walk(engine: &Engine, piece: &str, voice: &Voice, prepared: &Prepared, limit: usize, out: &mut Vec<(Vec<usize>, Vec<usize>)>) {
+            let layer = match engine.read(piece, prepared) {
+                Read::Layer(_, layer, _) => layer,
+                Read::TooLong => return shorter(piece).iter().for_each(|p| walk(engine, p, voice, prepared, limit, out)),
                 Read::Nothing => return,
             };
             let Some((ids, stress)) = voice.inventory.from_layer1(&layer.symbols, &layer.pitch) else { return };
             if ids.len() <= limit {
                 out.push((ids, stress));
             } else {
-                shorter(piece).iter().for_each(|p| walk(engine, p, voice, table, limit, out));
+                shorter(piece).iter().for_each(|p| walk(engine, p, voice, prepared, limit, out));
             }
         }
-        for sentence in sentences(&finished(&prepared)) {
-            walk(self, &sentence, voice, &table, limit, &mut out);
+        for sentence in sentences(&finished(&prepared.text)) {
+            walk(self, &sentence, voice, &prepared, limit, &mut out);
         }
         out
     }
@@ -251,6 +261,7 @@ struct Args {
     reader: Option<String>,
     mecari: PathBuf,
     english_dictionary: Option<bool>,
+    laughs: bool,
     yomi: PathBuf,
     yomi_words: PathBuf,
     words: Vec<PathBuf>,
@@ -265,13 +276,13 @@ struct Args {
 }
 
 const USAGE: &str = "usage: chibi-tts-server [--model <file or folder>]... [--reader mecari|yomi] [--mecari <bin>] [--english dictionary|mecari] [--yomi <gguf>]
-                        [--yomi-words <tsv>] [--words <tsv>]... [--voice <name>] [--port 50032] [--threads <n>] [--priority above|normal]
+                        [--yomi-words <tsv>] [--words <tsv>]... [--voice <name>] [--laugh on|off] [--port 50032] [--threads <n>] [--priority above|normal]
        chibi-tts-server --say <text> --output <wav> [--voice <name>] [--speed 1.0]";
 
 fn args() -> Result<Args, String> {
     let here = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_default();
     let mut a = Args {
-        models: Vec::new(), reader: None, mecari: here.join("mecari").join("mecari_prons_pitch.bin"), english_dictionary: None,
+        models: Vec::new(), reader: None, mecari: here.join("mecari").join("mecari_prons_pitch.bin"), english_dictionary: None, laughs: true,
         yomi: here.join("yomi").join("chibi-yomi.gguf"), yomi_words: here.join("yomi").join("words.tsv"),
         words: Vec::new(), voice: None, port: 50032, threads: None, above_normal: true, say: None, output: None, speed: 1.0, dump: None,
     };
@@ -293,6 +304,13 @@ fn args() -> Result<Args, String> {
                     "dictionary" => Some(true),
                     "mecari" => Some(false),
                     _ => return Err("--english takes dictionary or mecari".into()),
+                };
+            }
+            "--laugh" => {
+                a.laughs = match value()?.as_str() {
+                    "on" => true,
+                    "off" => false,
+                    _ => return Err("--laugh takes on or off".into()),
                 };
             }
             "--yomi" => a.yomi = value()?.into(),
@@ -373,7 +391,7 @@ fn load(a: &Args) -> Result<Engine, String> {
         eprintln!("reader chibi-yomi ({})", a.yomi.display());
         (Reader::Yomi(model), base)
     };
-    let table = Table::new(base, a.words.clone())?;
+    let table = Table::new(base, a.words.clone(), a.laughs)?;
     Ok(Engine { voices, names, default_voice, reader, table: Mutex::new(table) })
 }
 
